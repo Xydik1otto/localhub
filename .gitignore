@@ -1,0 +1,13 @@
+__pycache__/
+data/
+*.log
+venv/
+*.pyc
+.DS_Store
+
+.work-scratch/
+
+# local secrets/config (не публікувати)
+localhub.cfg
+.env
+*.tar.gz

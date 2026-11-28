@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""LocalHub v2 — спільний каркас: auth, конфіг, хелпери, стилі, layout."""
+import base64, hashlib, hmac, html, json, os, re, secrets, socket, subprocess, time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+HOME = Path.home()
+DATA = HOME / "localhub" / "data"
+DATA.mkdir(parents=True, exist_ok=True)
+AUTH_FILE = DATA / "auth.json"
+AUDIT_FILE = DATA / "audit.jsonl"
+SERVICES_FILE = DATA / "services.json"
+DATASETS_DIR = DATA / "datasets"
+DATASETS_DIR.mkdir(exist_ok=True)
+KEYS_FILE = HOME / ".ssh" / "authorized_keys"
+OLLAMA = "http://127.0.0.1:11434"
+# IP/SSH-порт сервера читаються з localhub.cfg (поза репозиторієм) або env;
+# у коді — нейтральні дефолти, щоб у відкритому репозиторії не було адрес машини.
+import configparser as _cp
+
+def _load_cfg():
+    cfg = _cp.ConfigParser()
+    for cand in (Path(os.environ.get("LOCALHUB_CFG", "")) if os.environ.get("LOCALHUB_CFG") else None,
+                 Path.home() / ".config" / "localhub.cfg"):
+        try:
+            if cand and cand.exists():
+                cfg.read(cand)
+                return cfg
+        except OSError:
+            continue
+    return cfg
+
+_cfg = _load_cfg()
+HOST_IP = os.environ.get("LOCALHUB_HOST_IP") or _cfg.get("server", "host_ip", fallback="127.0.0.1")
+SSH_PORT = os.environ.get("LOCALHUB_SSH_PORT") or _cfg.get("server", "ssh_port", fallback="22")
+HOST_LABEL = _cfg.get("server", "label", fallback="local server")
+HOST_HOME = Path(_cfg.get("server", "home", fallback=str(Path.home())))
+LAN_RE = re.compile(r"^192\.168\.\d+\.\d+$|^127\.\d+\.\d+\.\d+$|^::1$")
+
+# білий список рестарту з дашборда; фактичні імена стеків — у localhub.cfg (server.docker_whitelist, через кому)
+_whitelist_cfg = [x.strip() for x in (_cfg.get("server", "docker_whitelist", fallback="").split(",")
+                                      if _cfg.get("server", "docker_whitelist", fallback="") else [])]
+DOCKER_WHITELIST = {"glances", "infra-dockge-1", "infra-cloudbeaver-1", "open-webui",
+                    "homepage"} | set(_whitelist_cfg)
+KEY_RE = re.compile(r"^(ssh-(ed25519|rsa)|ecdsa-sha2-\S+|sk-(ssh-ed25519|ssh-rsa)@openssh\.com) [A-Za-z0-9+/=]+( \S.*)?$")
+
+# ---------- auth ----------
+def load_auth():
+    if not AUTH_FILE.exists():
+        pw = "lh-" + secrets.token_urlsafe(9)
+        salt = secrets.token_bytes(16)
+        h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000)
+        AUTH_FILE.write_text(json.dumps({"salt": salt.hex(), "hash": h.hex(),
+            "fails": 0, "locked_until": 0, "secret": secrets.token_hex(32)}))
+        (DATA / "INITIAL_PASSWORD.txt").write_text(pw + "\n")
+        os.chmod(DATA / "INITIAL_PASSWORD.txt", 0o600)
+    return json.loads(AUTH_FILE.read_text())
+
+def save_auth(a): AUTH_FILE.write_text(json.dumps(a))
+
+def check_pw(pw, a):
+    return hmac.compare_digest(
+        hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(a["salt"]), 200_000).hex(), a["hash"])
+
+def sign(payload, secret):
+    return base64.urlsafe_b64encode(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest()).decode()
+
+def session_ok(req):
+    a = load_auth()
+    tok = req.cookies.get("lh_session", "") or req.cookies.get("lh_guest", "")
+    if not tok or "." not in tok: return False
+    payload, sig = tok.rsplit(".", 1)
+    if not hmac.compare_digest(sign(payload, a["secret"]), sig): return False
+    try: d = json.loads(base64.urlsafe_b64decode(payload))
+    except Exception: return False
+    if d.get("exp", 0) <= time.time(): return False
+    # --- multiuser: гості (role=guest) — перевірка доступу за шляхом ---
+    if d.get("role") == "guest":
+        path = req.url.path
+        if path not in ("/users/guest-denied", "/users/guest-login",
+                        "/users/login", "/lang") and not path.startswith("/static"):
+            allowed, ok_user = d.get("allowed") or [], False
+            try:
+                for u in json.loads((DATA / "users.json").read_text()).get("users", []):
+                    if u.get("name") == d.get("who"):
+                        ok_user = bool(u.get("enabled", True))
+                        if u.get("allowed") is not None: allowed = u["allowed"]
+                        break
+            except Exception:
+                ok_user = True  # users.json недоступний — довіряємо payload
+            if not ok_user:
+                raise HTTPException(status_code=303, headers={"Location": "/users/guest-login"})
+            if not any(path == p or path.startswith(p.rstrip("/") + "/")
+                       for p in (allowed or ["/chat", "/rag"])):
+                raise HTTPException(status_code=303, headers={"Location": "/users/guest-denied"})
+        return True
+    return d.get("who") == "user"
+
+def set_session(resp):
+    a = load_auth()
+    payload = base64.urlsafe_b64encode(json.dumps({"who": "user", "exp": time.time() + 12 * 3600}).encode()).decode()
+    resp.set_cookie("lh_session", f"{payload}.{sign(payload, a['secret'])}", httponly=True, samesite="strict", max_age=12 * 3600)
+    return resp
+
+_last_ip = ["?"]
+
+def audit(action, detail=""):
+    with AUDIT_FILE.open("a") as f:
+        f.write(json.dumps({"t": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                            "ip": _last_ip[0], "action": action, "detail": detail}) + "\n")
+
+def set_ip(req):
+    _last_ip[0] = req.client.host if req.client else "?"
+    return _last_ip[0]
+
+# ---------- helpers ----------
+def e(s): return html.escape(str(s), quote=True)
+
+def tcp_up(port, host=None):
+    try:
+        with socket.create_connection((host or HOST_IP, port), timeout=0.7): return True
+    except OSError: return False
+
+def mem_info():
+    m = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        k, v, *_ = line.split(); m[k.rstrip(":")] = int(v)
+    return m["MemTotal"], m["MemTotal"] - m["MemAvailable"]
+
+def gpu_info():
+    try:
+        out = subprocess.check_output(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
+                                       "--format=csv,noheader,nounits"], text=True, timeout=5)
+        u, mu, mt = [int(x.strip()) for x in out.split(",")]
+        return u, mu, mt
+    except Exception: return None, None, None
+
+def ollama_api(path, method="GET", body=None, timeout=8):
+    try:
+        data = json.dumps(body).encode() if body is not None else None
+        r = urllib_request(path, method, data, timeout)
+        return json.loads(r)
+    except Exception: return None
+
+def urllib_request(path, method, data, timeout):
+    import urllib.request
+    r = urllib.request.Request(OLLAMA + path, data=data, method=method,
+                               headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=timeout) as resp:
+        return resp.read()
+
+def run_cmd(cmd, timeout=15):
+    try: return subprocess.check_output(cmd, text=True, timeout=timeout, stderr=subprocess.DEVNULL)
+    except Exception: return ""
+
+def fmt_size(b): return f"{b/2**30:.1f} ГБ"
+
+DEFAULT_SERVICES = [
+    {"name": "Cockpit", "url": f"https://{HOST_IP}:9090", "port": 9090, "group": "Панель керування", "desc": "Система, диски, сервіси, оновлення"},
+    {"name": "Dockge", "url": f"http://{HOST_IP}:5001", "port": 5001, "group": "Панель керування", "desc": "Docker-стеки"},
+    {"name": "Open WebUI", "url": f"http://{HOST_IP}:3001", "port": 3001, "group": "ШІ", "desc": "Чат з локальними моделями"},
+    {"name": "Homepage", "url": f"http://{HOST_IP}:8080", "port": 8080, "group": "Панель керування", "desc": "Дашборд сервісів"},
+    {"name": "Cloudbeaver", "url": f"http://{HOST_IP}:8978", "port": 8978, "group": "Панель керування", "desc": "Керування базами даних"},
+    {"name": "AdGuard Home", "url": f"http://{HOST_IP}:3000", "port": 3000, "group": "Панель керування", "desc": "DNS, блокування реклами"},
+    {"name": "Glances", "url": f"http://{HOST_IP}:61208", "port": 61208, "group": "Моніторинг", "desc": "CPU/RAM/GPU/мережа"},
+    {"name": "Ollama API", "url": f"http://{HOST_IP}:11434", "port": 11434, "group": "ШІ", "desc": "OpenAI-сумісний API"},
+    {"name": "LocalHub", "url": f"http://{HOST_IP}:8090", "port": 8090, "group": "Панель керування", "desc": "Ця панель"},
+]
+
+def get_services():
+    if not SERVICES_FILE.exists():
+        SERVICES_FILE.write_text(json.dumps(DEFAULT_SERVICES, ensure_ascii=False, indent=1))
+    return json.loads(SERVICES_FILE.read_text())
+
+def save_services(lst): SERVICES_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1))
+
+# ---------- UI ----------
+CSS = """
+:root{--bg:#15181c;--side:#191d22;--card:#1e232a;--bord:#2e3540;--tx:#dadee4;--mut:#98a0ad;--acc:#7f9cc4;--ok:#5aa874;--bad:#d06a63;--warn:#cfa54e}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--tx);font:15px/1.6 system-ui,'Segoe UI',sans-serif;margin:0;display:flex;-webkit-font-smoothing:antialiased}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}a:visited{color:#93a7c4}
+.side{width:210px;background:var(--side);border-right:1px solid var(--bord);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#333b4c transparent}
+.side::-webkit-scrollbar{width:6px}
+.side::-webkit-scrollbar-thumb{background:#333b4c;border-radius:3px}
+.side::-webkit-scrollbar-track{background:transparent}
+.side .logo{flex-shrink:0}
+.side form{flex-shrink:0}
+.logo{font-size:17px;font-weight:600;margin:2px 6px 16px}
+.logo small{display:block;color:var(--mut);font-size:11px;font-weight:400}
+.nav{display:block;padding:6px 10px 6px 24px;border-radius:8px;color:var(--tx);margin-bottom:1px;font-size:13.5px}
+.nav:hover{background:#1b2029;text-decoration:none}
+.nav.on{background:#2b3545;color:#f0f3f8}
+.nav .ic{display:inline-block;width:20px;text-align:center}
+.navgroup{margin-bottom:2px}
+.navgroup>summary{cursor:pointer;list-style:none;padding:7px 10px;color:var(--mut);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;border-radius:8px;user-select:none}
+.navgroup>summary::-webkit-details-marker{display:none}
+.navgroup>summary::before{content:"▸";display:inline-block;width:12px;transition:transform .12s}
+.navgroup[open]>summary::before{transform:rotate(90deg)}
+.navgroup>summary:hover{background:#1b2029;color:#c9d1e0}
+.side{width:192px}
+.side .foot{margin-top:18px;padding:8px 12px;color:var(--mut);font-size:11.5px;border-top:1px solid var(--bord)}
+main{flex:1;padding:22px 26px;max-width:1150px}
+h1{font-size:21px;margin:0 0 2px}
+h2{font-size:15.5px;margin:26px 0 4px;color:#aab3c5}
+.sub{color:var(--mut);font-size:12.5px;margin:0 0 14px}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--bord);border-radius:12px;padding:14px 16px}
+.stat{flex:1;min-width:170px}
+.stat a{color:inherit;text-decoration:none;display:block}
+.stat .v{font-size:21px;font-weight:600}
+.stat .l{color:var(--mut);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+.up{background:var(--ok)}.down{background:var(--bad)}
+.off{background:#565f6e}
+.kv{display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid #212734;padding:6px 2px;font-size:13.5px}
+.kv:last-child{border-bottom:none}
+.bar{height:7px;background:#242a36;border-radius:4px;overflow:hidden;margin:5px 0}
+.bar i{display:block;height:100%;background:var(--acc)}
+.bar.g i{background:var(--ok)}.bar.w i{background:var(--warn)}.bar.b i{background:var(--bad)}
+input,button,select,textarea{font:inherit;border-radius:9px;border:1px solid #3a424f;background:#232830;color:var(--tx);padding:9px 12px}
+textarea{width:100%}
+button{cursor:pointer;background:#3a4a63;border-color:#4a5d7d;color:#eaf0f8}button:hover{background:#425570}
+button.gray{background:#272d36;border-color:#3a424f;color:#c9cfd9}
+button.danger{background:#5a3030;border-color:#6d3a3a;color:#f0d4d2}
+button:disabled{opacity:.45;cursor:default}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+td,th{border-bottom:1px solid #212734;padding:7px 9px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:500;font-size:12.5px}
+.badge{display:inline-block;padding:1px 9px;border-radius:20px;font-size:11.5px;background:#232a37;color:#aeb7c6}
+.badge.ok{background:#1e3527;color:#7cc792}.badge.warn{background:#3a3018;color:#d8b866}.badge.bad{background:#3d2323;color:#dd8a84}
+[data-tip]{position:relative;cursor:help}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:9;background:#262c36;border:1px solid #3a424f;color:#dadee4;padding:7px 10px;border-radius:8px;font-size:12px;width:280px;white-space:normal;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.mut{color:var(--mut)}.err{color:var(--bad)}.ok{color:var(--ok)}
+form.inline{display:inline}
+.top-note{background:#20242c;border:1px solid #3a424f;border-radius:10px;padding:10px 14px;margin:10px 0 0}
+pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10px;overflow-x:auto}
+.mrow{display:flex;align-items:center;gap:12px;padding:13px 12px;border-bottom:1px solid #262c36;color:var(--tx);text-decoration:none;font-size:15px}
+.mrow:last-child{border-bottom:none}
+.mrow:hover{background:#232932;text-decoration:none}
+.mrow .ic{width:24px;text-align:center;color:var(--mut)}
+.mrow .arr{margin-left:auto;color:var(--mut)}
+.gname{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;padding:8px 12px 4px;font-weight:600}
+@media(max-width:1200px){main{padding:18px}.grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
+@media(max-width:820px){body{flex-direction:column}.side{display:none}main{padding:14px 14px 74px}.card{overflow-x:auto}.tabs{display:flex}.row{gap:10px}.card{padding:12px}td,th{padding:9px 8px}input,button,select,textarea{min-height:42px;font-size:15.5px}.stat .v{font-size:19px}}
+@media(max-width:820px){.tabs{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#191d22;border-top:1px solid var(--bord);padding:4px 4px calc(4px + env(safe-area-inset-bottom));justify-content:space-around}
+.tab{display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--mut);font-size:10.5px;padding:6px 10px;border-radius:9px;min-width:56px;text-decoration:none}
+.tab .ic{font-size:17px}
+.tab.on{color:#eaf0f8;background:#262d38}}
+.tabs{display:none}
+@media(max-width:820px){main{max-width:100%}}
+@media(max-width:480px){.stat{min-width:100%}.grid{grid-template-columns:1fr}input,select,textarea{width:100%!important;min-width:0}.row{flex-direction:column}h1{font-size:19px}}
+"""
+
+# Розділи меню: заголовок -> [(посилання, підпис, іконка), ...]
+NAV_GROUPS = [
+    ("Головне", [("/", "Дашборд", "▤"), ("/services", "Сервіси", "⧉"),
+                 ("/disks", "Диски", "▣"), ("/uptime", "Моніторинг", "◉"),
+                 ("/stats", "Статистика", "◷"), ("/console", "Консоль", "⌨")]),
+    ("ШІ-стек", [("/models", "Моделі", "✦"), ("/swap", "Swap моделей", "⇄"),
+                 ("/catalog", "Каталог", "⌗"), ("/bench", "Бенчмарки", "⚡"),
+                 ("/datasets", "Датасети", "✎"), ("/genlog", "Журнал генерацій", "❑"),
+                 ("/chat", "Чат", "💬"),
+                 ("/rag", "База знань", "❓"), ("/apigw", "API-шлюз", "🔑"),
+                 ("/usage", "Використання", "⌁")]),
+    ("Оновлення і дані", [("/install", "Встановлення", "⬇"),
+                          ("/service-updates", "Безпечні оновлення", "⟲"),
+                          ("/updates", "Оновлення", "⟳"), ("/backup", "Резервні копії", "⛁"),
+                          ("/offsite", "Оффсайт-бекапи", "☁")]),
+    ("Доступ і безпека", [("/keys", "SSH-ключі", "①"), ("/security", "Безпека", "⛨"),
+                          ("/bots", "Боти/сканери", "⚙"), ("/creds", "Паролі сервісів", "◆"),
+                          ("/audit", "Аудит", "☰"), ("/users", "Користувачі", "👥")]),
+    ("Інфраструктура", [("/proxy", "Reverse proxy", "⇉"), ("/composer", "Compose-редактор", "⌘"),
+                        ("/docker", "Docker-керування", "🐳"), ("/alerts", "Сповіщення", "◔"),
+                        ("/notify", "Хаб сповіщень", "✉")]),
+    ("Панель", [("/settings", "Налаштування", "⚙"), ("/updates/panel", "Оновлення панелі", "⬆"),
+                ("/pwa", "PWA", "◫")]),
+]
+
+def _flat_nav():
+    return [it for _g, items in NAV_GROUPS for it in items]
+
+NAV = _flat_nav()  # сумісність: плаский список для старих імпортів
+
+import i18n as _i18n
+
+_NAV_KEYS = {"/": "nav.dash", "/models": "nav.models", "/catalog": "nav.catalog",
+             "/datasets": "nav.datasets", "/services": "nav.services", "/install": "nav.install",
+             "/keys": "nav.keys", "/security": "nav.security", "/audit": "nav.audit",
+             "/settings": "nav.settings", "/bench": "nav.bench", "/alerts": "nav.alerts",
+             "/backup": "nav.backup", "/stats": "nav.stats", "/updates": "nav.updates",
+             "/bots": "nav.bots", "/updates/panel": "nav.panel_updates", "/uptime": "nav.uptime",
+             "/disks": "nav.disks", "/swap": "nav.swap", "/apigw": "nav.apigw",
+             "/service-updates": "nav.service_updates", "/chat": "nav.chat", "/rag": "nav.rag",
+             "/console": "nav.console", "/genlog": "nav.genlog", "/menu": "nav.menu",
+             "/creds": "nav.creds", "/docker": "nav.docker",
+             "/notify": "nav.notify", "/usage": "nav.usage", "/proxy": "nav.proxy",
+             "/users": "nav.users", "/composer": "nav.composer", "/pwa": "nav.pwa",
+             "/offsite": "nav.offsite"}
+
+LANGS_UI = lambda lang: "".join(f"<option value='{c}'{' selected' if c == lang else ''}>{_i18n.NAMES[c]}</option>"
+                   for c in _i18n.SUPPORTED)
+
+def page(title, body, active="/"):
+    lang = _i18n._user_lang()
+    nav_parts = []
+    for gname, items in NAV_GROUPS:
+        # розділ відкритий, якщо активна сторінка всередині нього
+        has_active = any(h == active for h, _t, _i in items)
+        rows = ""
+        for href, t, icon in items:
+            label = _i18n.tr(_NAV_KEYS.get(href, href), lang)
+            cls = "nav on" if href == active else "nav"
+            rows += f"<a class='{cls}' href='{href}'><span class='ic'>{icon}</span> {label}</a>"
+        details_attr = " open" if has_active else ""
+        gkey = {"Головне": "nav.group_main", "ШІ-стек": "nav.group_ai",
+                "Оновлення і дані": "nav.group_data", "Доступ і безпека": "nav.group_access",
+                "Інфраструктура": "nav.group_infra", "Панель": "nav.group_panel"}.get(gname)
+        glabel = _i18n.tr(gkey, lang) if gkey else gname
+        nav_parts.append(
+            f"<details class='navgroup'{details_attr}><summary>{e(glabel)}</summary>{rows}</details>")
+    nav = "".join(nav_parts)
+    switcher = (f"<form class='langform' method='post' action='/lang' style='margin-top:10px;padding:0 6px'>"
+                f"<select name='code' onchange='this.form.submit()' style='width:100%;font-size:12.5px'>{LANGS_UI(lang)}</select></form>")
+    sidebar = (f"<div class='side'><div class='logo'>LocalHub<small>{e(HOST_LABEL)}</small></div>{nav}"
+               f"{switcher}<div class='foot'>{_i18n.tr('app.lan_note', lang)}</div></div>")
+    # мобільна нижня панель: 4 головні + «Ще» → /menu
+    _tabs = [("/", "Дашборд", "▤"), ("/console", "Консоль", "⌨"),
+             ("/docker", "Docker", "🐳"), ("/datasets", "Датасети", "✎")]
+    tabs = ""
+    for _th, _tl, _ti in _tabs:
+        _tc = "tab on" if _th == active else "tab"
+        tabs += f"<a class='{_tc}' href='{_th}'><span class='ic'>{_ti}</span>{_tl}</a>"
+    tabs += (f"<a class='{'tab on' if active == '/menu' else 'tab'}' href='/menu'>"
+             f"<span class='ic'>☰</span>{_i18n.tr('nav.more', lang)}</a>")
+    tabbar = f"<nav class='tabs'>{tabs}</nav>"
+    dir_attr = "dir='rtl'" if _i18n.is_rtl(lang) else ""
+    return HTMLResponse(f"<!doctype html><html lang='{lang}' {dir_attr}><head><meta charset='utf-8'>"
+        f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<meta name='theme-color' content='#15181c'><link rel='manifest' href='/manifest.webmanifest'>"
+        f"<link rel='apple-touch-icon' href='/pwa/icon-192.png'>"
+        f"<title>{title} · LocalHub</title>"
+        f"<style>{CSS}</style></head><body>{sidebar}<main>{body}</main>{tabbar}</body></html>")
+
+def head(title, sub):
+    return f"<h1>{title}</h1><p class='sub'>{sub}</p>"
