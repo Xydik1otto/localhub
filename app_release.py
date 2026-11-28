@@ -157,6 +157,12 @@ def _apply_tag(repo: str, tag: str):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(py, dest)
             n += 1
+        # шрифти інтерфейсу (*.woff2): *.py-цикл їх не переносить
+        fdir = APP_DIR / "fonts"
+        for w2 in src.glob("fonts/*.woff2"):
+            fdir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(w2, fdir / w2.name)
+            n += 1
         return n, ""
     except Exception as ex:
         return 0, str(ex)[:300]
