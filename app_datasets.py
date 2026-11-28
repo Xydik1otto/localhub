@@ -398,7 +398,7 @@ _ds_type_labels = {v: lbl for lbl, v in DS_TYPES}
 # найпопулярніші завдання ШІ на HuggingFace (task_categories) — для навчання
 # різних видів моделей: текст, код, мультимодальність, аудіо, 3D, агенти
 DS_TASKS = [
-    ("text-generation", "Генерація тексту"), ("text2text-generation", "Текст→Текст"),
+    ("text-generation", "Генерація тексту"), ("text2text-generation", "Текст-Текст"),
     ("question-answering", "Питання-Відповіді"), ("summarization", "Сумаризація"),
     ("translation", "Переклад"), ("fill-mask", "Fill-Mask"),
     ("text-classification", "Класифікація тексту"), ("token-classification", "NER"),
@@ -406,11 +406,11 @@ DS_TASKS = [
     ("conversational", "Діалоги"), ("instruction-tuning", "Instruction-tuning"),
     ("image-classification", "Класифікація зображень"),
     ("object-detection", "Детекція обʼєктів"),
-    ("image-to-text", "Зображення→Текст"), ("text-to-image", "Текст→Зображення"),
+    ("image-to-text", "Зображення-Текст"), ("text-to-image", "Текст-Зображення"),
     ("visual-question-answering", "VQA"),
     ("automatic-speech-recognition", "Розпізнавання мови"),
     ("text-to-speech", "Синтез мови"), ("audio-classification", "Класифікація аудіо"),
-    ("text-to-3d", "Текст→3D"), ("image-to-3d", "Зображення→3D"),
+    ("text-to-3d", "Текст-3D"), ("image-to-3d", "Зображення-3D"),
     ("tabular-classification", "Табличні дані"),
     ("time-series-forecasting", "Часові ряди"),
     ("reinforcement-learning", "Підкріплення"), ("robotics", "Робототехніка"),
@@ -577,7 +577,7 @@ def datasets_page(req: Request, q: str = "", tag: str = "",
         ex = v["examples"]
         ex_txt = f"{ex}" if ex is not None else "<span class='mut'>—</span>"
         src = m.get("source", "")
-        src_link = f" <a href='{e(src)}' data-tip='Джерело завантаження'>🔗</a>" if src else ""
+        src_link = f" <a href='{e(src)}' data-tip='Джерело завантаження'>Джерело</a>" if src else ""
         edit = (f"<details><summary class='mut' style='cursor:pointer;font-size:12.5px'>Нотатки/теги</summary>"
                 f"<form method='post' action='/datasets/meta' style='margin-top:6px'>"
                 f"<input type='hidden' name='name' value='{e(en['name'])}'>"
@@ -601,7 +601,7 @@ def datasets_page(req: Request, q: str = "", tag: str = "",
     def th(label, s_key):
         nd = "asc" if (sort == s_key and d == "asc") else ("desc" if sort == s_key else "asc")
         params = urllib.parse.urlencode({**{"q": q, "tag": tag}, "sort": s_key, "d": nd})
-        arrow = {"asc": "▲", "desc": "▼"}.get(d) if sort == s_key else ""
+        arrow = {"asc": " (за зростанням)", "desc": " (за спаданням)"}.get(d) if sort == s_key else ""
         return f"<th><a href='/datasets?{params}'>{label} {arrow}</a></th>"
 
     all_tags = {}
@@ -727,33 +727,33 @@ def datasets_search(req: Request, q: str = "", preset: str = ""):
         return f"/datasets/search?{prm}"
 
     fmt_bar = "<span class='mut' style='font-size:12px'>Формат: </span>" + " ".join(
-        (f"<a class='badge ok' href='{_keep('fmt', fmt)}'>{f} ✕</a>" if f == fmt
+        (f"<a class='badge ok' href='{_keep('fmt', fmt)}'>{f} ×</a>" if f == fmt
          else f"<a class='badge' href='{_keep('fmt', f)}'>{f}</a>") for f in DS_FORMATS)
     type_bar = "<span class='mut' style='font-size:12px'>Тип: </span>" + " ".join(
-        (f"<a class='badge ok' href='{_keep('type', dtype)}'>{lbl} ✕</a>" if dtype == v
+        (f"<a class='badge ok' href='{_keep('type', dtype)}'>{lbl} ×</a>" if dtype == v
          else f"<a class='badge' href='{_keep('type', v)}'>{lbl}</a>") for lbl, v in DS_TYPES)
     task_bar = ("<span class='mut' style='font-size:12px'>Завдання: </span>" + " ".join(
-        (f"<a class='badge ok' href='{_keep('type', t)}'>{lbl} ✕</a>" if dtype == t
+        (f"<a class='badge ok' href='{_keep('type', t)}'>{lbl} ×</a>" if dtype == t
          else f"<a class='badge' href='{_keep('type', t)}'>{lbl}</a>")
         for t, lbl in DS_TASKS))
     cards = ""
     for r in hf:
         dl = f"{r['downloads']:,}".replace(",", " ")
-        gate = "<span class='badge warn'>🔒 gated</span>" if r.get("gated") else ""
+        gate = "<span class='badge warn'>gated</span>" if r.get("gated") else ""
         tasks = " ".join(f"<span class='badge ok'>{e(t)}</span>" for t in r.get("tasks", []))
         cards += (f"<div class='card stat' style='min-width:340px'>"
                   f"<b>{e(r['id'])}</b> {gate}"
-                  f"<div class='mut' style='font-size:12px'>⬇ {dl} · ♥ {r['likes']} · {e(r['modified'])}"
-                  + (f" · 🔥 {r['trend']}" if r['trend'] else "")
+                  f"<div class='mut' style='font-size:12px'>Завантаження: {dl} · Лайки: {r['likes']} · {e(r['modified'])}"
+                  + (f" · тренд {r['trend']}" if r['trend'] else "")
                   + (f" · {e(r['fmt'])}" if r.get('fmt') else "") + "</div>"
                   f"<p style='font-size:12.5px;margin:6px 0'>{e(r['desc'])}</p>"
                   f"<div>{' '.join(f'<span class=badge>{e(t)}</span>' for t in r['tags'][:4])}"
                   + (" " + tasks if tasks else "") + "</div>"
-                  f"<div style='margin-top:8px'><a class='badge ok' href='/datasets/hf?repo={e(r['id'])}'>Огляд і завантаження →</a></div></div>")
+                  f"<div style='margin-top:8px'><a class='badge ok' href='/datasets/hf?repo={e(r['id'])}'>Огляд і завантаження</a></div></div>")
     gcards = ""
     for r in gh:
         gcards += (f"<div class='card stat' style='min-width:340px'><b>{e(r['full'])}</b>"
-                   f"<div class='mut' style='font-size:12px'>★ {r['stars']} · {e(r['lang'])} · push {e(r['pushed'])}</div>"
+                   f"<div class='mut' style='font-size:12px'>Зірок: {r['stars']} · {e(r['lang'])} · push {e(r['pushed'])}</div>"
                    f"<p style='font-size:12.5px;margin:6px 0'>{e(r['desc'])}</p>"
                    f"<form method='post' action='/datasets/gh-start'>"
                    f"<input type='hidden' name='url' value='https://github.com/{e(r['full'])}'>"
@@ -776,7 +776,7 @@ def datasets_search(req: Request, q: str = "", preset: str = ""):
 <div style='margin-top:6px'>{task_bar}</div></div>
 <h2>HuggingFace</h2><div class='row'>{cards or "<span class='mut'>—</span>"}</div>
 <h2>GitHub</h2><div class='row'>{gcards or "<span class='mut'>—</span>"}</div>
-<p style='margin-top:14px'><a href='/datasets'>← До списку датасетів</a></p>"""
+<p style='margin-top:14px'><a href='/datasets'>До списку датасетів</a></p>"""
     return page("Пошук датасетів", body, active="/datasets")
 
 
@@ -818,8 +818,8 @@ def datasets_hf(req: Request, repo: str = "", path: str = ""):
         lic = (info.get("cardData") or {}).get("license")
         dl = f"{int(info.get('downloads') or 0):,}".replace(",", " ")
         card = (f"<div class='card' style='margin-bottom:10px'><b>{e(info.get('id', repo))}</b> "
-                f"<span class='badge'>♥ {info.get('likes', 0)}</span> "
-                f"<span class='badge'>⬇ {dl}</span> "
+                f"<span class='badge'>Лайки: {info.get('likes', 0)}</span> "
+                f"<span class='badge'>Завантаження: {dl}</span> "
                 f"<span class='badge'>{e((info.get('lastModified') or '')[:10])}</span>"
                 + (f"<p class='mut' style='font-size:12.5px;margin:6px 0'>Ліцензія: {e(lic)}</p>" if lic else "")
                 + "</div>")
@@ -868,7 +868,7 @@ def datasets_hf(req: Request, repo: str = "", path: str = ""):
 <div class='row'><input name='cap_gb' type='number' value='20' min='1' max='200' style='width:90px'>
 <button class='danger'>Завантажити ВЕСЬ репозиторій (з урахуванням ліміту)</button></div>
 </form>
-<p style='margin-top:14px'><a href='/datasets/search?q={e(repo.split("/")[0])}'>← До пошуку</a> · <a href='/datasets'>До списку</a></p>"""
+<p style='margin-top:14px'><a href='/datasets/search?q={e(repo.split("/")[0])}'>До пошуку</a> · <a href='/datasets'>До списку</a></p>"""
     return page("Огляд датасету", body, active="/datasets")
 
 
@@ -1021,7 +1021,7 @@ def datasets_view(req: Request, f: str = ""):
         inner = (f"<h2>Приклади ({len(examples)})</h2><div class='card'>{prev}</div>")
     body = f"""
 {head('Датасет: ' + e(f), f"{e(m.get('source', 'локальний'))} · додано {e((m.get('added') or '')[:10])}")}
-<p>{f" <a href='{e(src)}'>🔗 джерело</a>" if src else ""} <a href='/datasets'>← До списку</a></p>
+<p>{f" <a href='{e(src)}'>джерело</a>" if src else ""} <a href='/datasets'>До списку</a></p>
 <div class='card' style='margin-bottom:10px'><h2 style='margin-top:0'>Теги і нотатки</h2>{meta_form}</div>
 {inner}"""
     return page("Перегляд датасету", body, active="/datasets")

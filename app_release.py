@@ -13,8 +13,8 @@
   • автооновлення: якщо auto=on і зараз у нічному вікні — скачує archive {tag}.tar.gz,
     розпаковує, копіює *.py у ~/localhub/ (data/ і venv/ не чіпаються) і, якщо й надалі
     нічого не зайнято (pull/bench/датасети, інференс Ollama), перезапускає процес (execv);
-  • кнопка «Перевірити» → POST /updates/panel/check; «Оновити» → POST /updates/panel/apply;
-    «Рестарт» → POST /updates/panel/restart.
+  • кнопка «Перевірити» -> POST /updates/panel/check; «Оновити» -> POST /updates/panel/apply;
+    «Рестарт» -> POST /updates/panel/restart.
 
 Все graceful: без мережі — повідомлення, жодних небезпечних дій поза вікном.
 """
@@ -113,7 +113,7 @@ def _fetch_release(repo: str) -> dict:
 
 
 def _vparts(v: str) -> list:
-    """'v0.2.1' → [0, 2, 1] — числові частини, нестабільні парти = 0."""
+    """'v0.2.1' -> [0, 2, 1] — числові частини, нестабільні парти = 0."""
     v = str(v).strip().lstrip("vV")
     parts = []
     for p in v.split("."):
@@ -253,7 +253,7 @@ def _bg_tick():
             "newer": newer, "ts": int(time.time()),
             "checked": datetime.now(timezone.utc).strftime("%d.%m %H:%M UTC")}
     _save_state(last)
-    audit("release_autock", f"{repo} → {tag} ({'новіша' if newer else 'актуальна'})")
+    audit("release_autock", f"{repo} -> {tag} ({'новіша' if newer else 'актуальна'})")
     if not newer or st.get("auto") != "on":
         return
     if not _in_window(st.get("auto_window", "")):
@@ -284,10 +284,10 @@ def panel(req: Request):
 
     note = ""
     if "applied" in q:
-        note += ("<div class='top-note ok'><b>✓ Оновлення скопійовано — "
+        note += ("<div class='top-note ok'><b>Оновлення скопійовано — "
                  "потрібен рестарт панелі.</b></div>")
     if "autosaved" in q:
-        note += ("<div class='top-note ok'><b>✓ Налаштування автооновлення "
+        note += ("<div class='top-note ok'><b>Налаштування автооновлення "
                  "збережено.</b></div>")
     if "err=norepo" in q:
         note += ("<div class='top-note'><span class='err'>Вкажи репозиторій "
@@ -319,7 +319,7 @@ def panel(req: Request):
 <div class='row'>
 <input name='repo' placeholder='user/name (наприклад myuser/localhub)'
        value='{e(st["repo"])}' maxlength='80' style='flex:1;min-width:220px'>
-<button>⟳ Перевірити оновлення</button>
+<button>Перевірити оновлення</button>
 </div></form></div>"""
 
     auto_form = f"""
@@ -372,7 +372,7 @@ git add -A && git commit -m "release v0.3"
 git tag v0.3
 git push origin main --tags
 
-# 3. На GitHub: Releases → Draft new release → оберіть тег v0.3 → Publish.
+# 3. На GitHub: Releases -> Draft new release -> оберіть тег v0.3 -> Publish.
 #    (Або CLI: gh release create v0.3 --title "v0.3 (stable)" --notes "…")
 
 # Панель тягне releases/latest звідти і скачує
@@ -439,7 +439,7 @@ def panel_check(req: Request, repo: str = Form("")):
                  "published_at": rel.get("published_at", ""),
                  "body": rel.get("body", ""), "newer": newer, "ts": int(time.time()),
                  "checked": datetime.now(timezone.utc).strftime("%d.%m %H:%M UTC")})
-    audit("release_check", f"{repo} → {tag} ({'новіша' if newer else 'актуальна'})")
+    audit("release_check", f"{repo} -> {tag} ({'новіша' if newer else 'актуальна'})")
     return RedirectResponse("/updates/panel", 303)
 
 

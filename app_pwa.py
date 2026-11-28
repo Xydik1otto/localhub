@@ -26,6 +26,8 @@ from common import DATA, e, head, page, session_ok, set_ip
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
 
+from pathlib import Path
+
 PWA_DIR = DATA / "pwa"
 BG = (0x0E, 0x10, 0x13)      # --bg
 ACC = (0x5B, 0x8C, 0xFF)     # --acc
@@ -107,6 +109,20 @@ def pwa_icon(size: int):
         return JSONResponse({"error": "not found"}, status_code=404)
     return FileResponse(p, media_type="image/png",
                         headers={"Cache-Control": "public, max-age=604800"})
+
+# шрифти інтерфейсу (woff2) — статичні файли без секретів, як і іконки
+FONTS_DIR = Path(__file__).resolve().parent / "fonts"
+
+@router.get("/fonts/{fname}")
+def font_file(fname: str):
+    # тільки прості імена файлів зі білим списком розширень — без шляхів
+    if "/" in fname or "\\" in fname or ".." in fname or not fname.endswith(".woff2"):
+        return JSONResponse({"error": "not found"}, status_code=404)
+    p = FONTS_DIR / fname
+    if not p.exists():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return FileResponse(p, media_type="font/woff2",
+                        headers={"Cache-Control": "public, max-age=2592000"})
 
 # service worker: чому мінімальний — див. коментар всередині.
 _SW_JS = """/* LocalHub service worker — НАВМИСНО мінімальний.
@@ -199,12 +215,12 @@ def pwa_page(req: Request):
     body = (head("PWA — встановлення",
                  "Встановлення панелі як застосунку на телефон або комп'ютер")
         + """<div class='card'>
-<p><b>Android / Chrome, десктоп:</b> скористайтеся кнопкою нижче або меню браузера (⋮) → «Встановити застосунок».</p>
+<p><b>Android / Chrome, десктоп:</b> скористайтеся кнопкою нижче або меню браузера -> «Встановити застосунок».</p>
 <p><button id='pwa-install' style='display:none'>Встановити застосунок</button></p>
 <p id='pwa-note' class='mut' style='margin:8px 0 0'>Кнопка з'явиться, коли браузер дозволить встановлення (beforeinstallprompt).</p>
 <hr style='border:none;border-top:1px solid #262c38;margin:14px 0'>
-<p><b>iOS / Safari:</b> кнопка «Поділитися» (□↑) → «На головний екран» → «Додати».</p>
-<p><b>Android / Chrome вручну:</b> меню (⋮) → «Встановити застосунок» (або «Додати на головний екран»).</p>
+<p><b>iOS / Safari:</b> кнопка «Поділитися» -> «На головний екран» -> «Додати».</p>
+<p><b>Android / Chrome вручну:</b> меню -> «Встановити застосунок» (або «Додати на головний екран»).</p>
 </div>
 <div class='card'>
 <p><b>Працює без HTTPS:</b> іконка, назва, колір теми і standalone-режим — панель відкривається окремим вікном без адресного рядка.</p>

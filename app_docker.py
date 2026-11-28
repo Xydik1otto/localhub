@@ -100,24 +100,24 @@ def docker_page(req: Request, note: str = ""):
             dot = ("<span class='dot up'></span>" if running
                    else "<span class='dot down'></span>")
             in_wl = n in DOCKER_WHITELIST
-            mark = " ⭐" if in_wl else ""
+            mark = " <span class='badge'>сервіс</span>" if in_wl else ""
             acts = ""
             # рестарт: для всіх, крім критичних системних (dockge сам не чіпаємо?
             # ні — dockge теж можна, це зворотний звʼязок веб-панелі)
             acts += ("<form class='inline' method='post' action='/docker/restart'>"
                      f"<input type='hidden' name='name' value='{e(n)}'>"
-                     "<button class='gray' title='Перезапустити'>↻</button></form>")
+                     "<button class='gray' title='Перезапустити'>Перезапустити</button></form>")
             if running:
                 acts += ("<form class='inline' method='post' action='/docker/stop'>"
                          f"<input type='hidden' name='name' value='{e(n)}'>"
-                         "<button class='gray' title='Зупинити'>■</button></form>")
+                         "<button class='gray' title='Зупинити'>Стоп</button></form>")
             else:
                 acts += ("<form class='inline' method='post' action='/docker/start'>"
                          f"<input type='hidden' name='name' value='{e(n)}'>"
-                         "<button class='gray' title='Запустити'>▶</button></form>")
+                         "<button class='gray' title='Запустити'>Запуск</button></form>")
             acts += ("<form class='inline' method='get' action='/docker/logs'>"
                      f"<input type='hidden' name='name' value='{e(n)}'>"
-                     "<button class='gray' title='Логи (останні 80)'>▤</button></form>")
+                     "<button class='gray' title='Логи (останні 80)'>Логи</button></form>")
             crows += (f"<tr><td>{dot}<b>{e(n)}</b>{mark}</td><td>{e(status)}</td>"
                       f"<td class='mut'>{e(image[:42])}</td><td>{acts}</td></tr>")
     else:
@@ -152,11 +152,11 @@ def docker_page(req: Request, note: str = ""):
     save_hint = ("auto-persist: додай у /etc/iptables/rules.v4 "
                  "(iptables-persistent) або netfilter-persistent save")
 
-    note_html = {"restart_ok": "<div class='top-note ok'>✓ Контейнер перезапущено.</div>",
-                 "stopped": "<div class='top-note ok'>✓ Контейнер зупинено.</div>",
-                 "started": "<div class='top-note ok'>✓ Контейнер запущено.</div>",
-                 "isol_ok": "<div class='top-note ok'>✓ Правило ізоляції застосовано (до ребуту).</div>",
-                 "isol_err": "<div class='top-note err'>✗ Не вдалося застосувати правило ( потрібен root: sudo або CAP_NET_ADMIN).</div>"}.get(note, "")
+    note_html = {"restart_ok": "<div class='top-note ok'>Контейнер перезапущено.</div>",
+                 "stopped": "<div class='top-note ok'>Контейнер зупинено.</div>",
+                 "started": "<div class='top-note ok'>Контейнер запущено.</div>",
+                 "isol_ok": "<div class='top-note ok'>Правило ізоляції застосовано (до ребуту).</div>",
+                 "isol_err": "<div class='top-note err'>Не вдалося застосувати правило (потрібен root: sudo або CAP_NET_ADMIN).</div>"}.get(note, "")
 
     flash_isol = (f"<div class='card'><b>Ізоляція панелі від контейнерів</b><br>"
                   f"<span class='mut'>Панель: {e(HOST_IP)}:{PANEL_PORT}. Docker-підмережі: "
@@ -167,7 +167,7 @@ def docker_page(req: Request, note: str = ""):
                   f"<span class='mut'>Правило живе до ребуту; {e(save_hint)}</span></div>")
 
     body = (head("Docker — повне керування",
-                 "Усі контейнери/образи/томи (не лише білий список). ⭐ — сервіси з дашборда.")
+                 "Усі контейнери/образи/томи (не лише білий список). «сервіс» — сервіси з дашборда.")
             + note_html
             + flash_isol
             + "<h2>Контейнери (всі)</h2>"
@@ -214,7 +214,7 @@ def docker_logs(req: Request, name: str = ""):
         return RedirectResponse("/docker", 303)
     ok, out = _docker(["logs", "--tail", "80", name], timeout=40)
     pre = e(out[:12000]) if ok else f"помилка: {e(out[:200])}"
-    back = "<p style='margin:0 0 10px'><a class='gray' style='display:inline-block;padding:8px 14px;border:1px solid #333b4c;border-radius:9px;text-decoration:none' href='/docker'>← До Docker</a></p>"
+    back = "<p style='margin:0 0 10px'><a class='gray' style='display:inline-block;padding:8px 14px;border:1px solid #333b4c;border-radius:9px;text-decoration:none' href='/docker'>До Docker</a></p>"
     body = head(f"Логи: {name}", "") + back + f"<div class='card'><pre style='max-height:520px;overflow:auto'>{pre}</pre></div>"
     return page(f"Логи {name}", body, "/docker")
 

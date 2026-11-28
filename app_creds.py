@@ -38,13 +38,16 @@ def _load() -> dict:
 
 def _key() -> bytes:
     CREDS_FILE.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
-    try:
+    try:  # chmod значущий лише на POSIX; на Windows може бути недоступний
         os.chmod(CREDS_FILE.parent, 0o700)
     except OSError:
         pass
     if not KEY_FILE.exists():
         KEY_FILE.write_bytes(secrets.token_bytes(32))
-        os.chmod(KEY_FILE, 0o600)
+        try:
+            os.chmod(KEY_FILE, 0o600)
+        except OSError:
+            pass
     return KEY_FILE.read_bytes()
 
 
@@ -55,7 +58,10 @@ def _unx(data: bytes, key: bytes) -> bytes:
 def _save(d: dict):
     CREDS_FILE.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
     CREDS_FILE.write_bytes(_unx(json.dumps(d).encode(), _key()))
-    os.chmod(CREDS_FILE, 0o600)
+    try:  # права 0600 — тільки POSIX; на Windows chmod пропускаємо
+        os.chmod(CREDS_FILE, 0o600)
+    except OSError:
+        pass
 
 
 # ---------- скидання паролів (офіційні CLI-процедури) ----------
@@ -136,7 +142,7 @@ def creds_page(req: Request):
     flash = ""
     if rq.get("reset") == "1":
         flash = ("<div class='top-note ok'><b>Пароль скинуто.</b> Новий пароль "
-                 "записано у сховище (кнопка 👁 нижче показує його на 30 с).</div>")
+                 "записано у сховище (кнопка «Показати» нижче показує його на 30 с).</div>")
     elif rq.get("reset") == "0":
         flash = ("<div class='top-note err'>Скидання не вдалося — деталі в аудиті "
                  "(можливо, контейнер недоступний або сервіс не в білому списку).</div>")
@@ -169,7 +175,7 @@ def creds_page(req: Request):
                  f"<td>{reset_btn}</td>"
                  f"<td><form class='inline' method='post' action='/creds/delete'>"
                  f"<input type='hidden' name='name' value='{e(name)}'>"
-                 f"<button class='danger' onclick=\"return confirm('Видалити запис?')\">✕</button>"
+                 f"<button class='danger' onclick=\"return confirm('Видалити запис?')\">Видалити</button>"
                  f"</form></td></tr>")
     if not rows:
         rows = "<tr><td colspan='6' class='mut'>Записів ще немає</td></tr>"

@@ -5,14 +5,14 @@
 rclone remotes створюються в SSH (rclone config create — готові команди на сторінці).
 Расписание: daemon-thread щогодини перевіряє schedule_hours.
 """
-import json, re, secrets, subprocess, threading, time
+import json, re, secrets, shutil, subprocess, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from common import DATA, audit, e, fmt_size, head, page, run_cmd, session_ok, set_ip
+from common import DATA, IS_LINUX, audit, e, fmt_size, head, page, run_cmd, session_ok, set_ip
 from app_backup import _backup_dir
 
 router = APIRouter()
@@ -28,6 +28,8 @@ DEFAULT_RETAIN = 3
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 PATH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/@ +-]{0,200}$")
 LOCAL_RE = re.compile(r"^/[\w .:/@+-]{1,200}$")
+# Windows-локальні шляхи виду D:\backup — приймаються лише не на Linux
+WIN_LOCAL_RE = re.compile(r"^[A-Za-z]:[\\/][\w .:\\/@+-]{0,200}$")
 _lock = threading.Lock()
 _running = set()
 
@@ -125,15 +127,21 @@ def _log(entry: dict):
 
 # ---------- rclone ----------
 def rclone_version() -> str:
-    return run_cmd(["rclone", "version"], 10).splitlines()[0].strip() if run_cmd(["rclone", "version"], 10) else ""
+    if not shutil.which("rclone"):
+        return ""
+    out = run_cmd(["rclone", "version"], 10)
+    return out.splitlines()[0].strip() if out else ""
 
 
 def _rclone_ok() -> bool:
-    return bool(run_cmd(["rclone", "version"], 10))
+    return bool(shutil.which("rclone"))
 
 
 def _test_conn(t: dict):
-    """rclone lsl <remote:path> --max-depth 1 → (ok, err)."""
+    """rclone lsl <remote:path> --max-depth 1 -> (ok, err)."""
+    if not _rclone_ok():
+        # гейт: без інструменту сторінка/дія показують повідомлення, а не падають
+        return False, "інструмент не знайдено на сервері (rclone)"
     rp = str(t.get("remote_path", "")).strip().rstrip("/")
     try:
         r = subprocess.run(["rclone", "lsl", rp, "--max-depth", "1"],
@@ -148,7 +156,7 @@ def _test_conn(t: dict):
 
 
 def _rclone_size(dst: str):
-    """rclone size --json → (count, bytes)."""
+    """rclone size --json -> (count, bytes)."""
     try:
         r = subprocess.run(["rclone", "size", dst, "--json"],
                            capture_output=True, text=True, timeout=120)
@@ -159,13 +167,13 @@ def _rclone_size(dst: str):
 
 
 def _run_target(t: dict, manual: bool):
-    """rclone sync локальний_бекап → remote:path [--backup-dir remote:_versions/<ts>]."""
+    """rclone sync локальний_бекап -> remote:path [--backup-dir remote:_versions/<ts>]."""
     if t["id"] in _running:
         return False, "уже виконується", 0, 0
     _running.add(t["id"])
     try:
         if not _rclone_ok():
-            ok, err, n, b = False, "rclone не встановлено", 0, 0
+            ok, err, n, b = False, "інструмент не знайдено на сервері (rclone)", 0, 0
         else:
             src = str(_backup_dir())
             rp = str(t.get("remote_path", "")).strip().rstrip("/")
@@ -273,7 +281,7 @@ RCLONE_CMDS = {
                "  vendor=other user=КОРИСТУВАЧ pass=РЯДОК_ВІД_OBSCURE",
                "pass має бути «захищений» через rclone obscure — у відкритому вигляді config не приймає. "
                "У формі нижче: тип webdav, шлях виду <code>mydav:localhub</code> (шлях на сервері WebDAV)."),
-    "sftp": ("rclone config create mysftp sftp host=192.168.1.50 user=user port=22 \\\n"
+    "sftp": ("rclone config create mysftp sftp host=NAS.local user=user port=22 \\\n"
              "  key_file=~/.ssh/id_ed25519",
              "Краще через SSH-ключ (він уже є на цьому сервері — сторінка «SSH-ключі»). "
              "Замість key_file можна pass=$(rclone obscure 'пароль'). "
@@ -306,7 +314,7 @@ def _targets_table(targets: list, s: dict) -> str:
             f"<button class='gray'>{'Вимкнути' if t.get('enabled') else 'Увімкнути'}</button></form> "
             f"<form class='inline' method='post' action='/offsite/del'>"
             f"<input type='hidden' name='id' value='{e(t['id'])}'>"
-            f"<button class='danger' data-tip='Видалити ціль (дані на remote не чіпаються)'>✕</button></form></td></tr>")
+            f"<button class='danger' data-tip='Видалити ціль (дані на remote не чіпаються)'>Видалити</button></form></td></tr>")
     if not rows:
         rows = ("<tr><td colspan='5' class='mut'>Цілей ще немає — додайте першу нижче "
                 "(команда rclone config create — в SSH).</td></tr>")
@@ -374,13 +382,16 @@ def offsite_page(req: Request):
         note = "<p class='err'>Ціль не знайдено.</p>"
 
     if not ver:
+        install_hint = ("sudo apt install rclone\n"
+                        "# або новіша версія:\n"
+                        "curl https://rclone.org/install.sh | sudo bash"
+                        if IS_LINUX else
+                        "# Завантаж rclone для своєї ОС:\nhttps://rclone.org/install/  -> додати у PATH")
         top = ("<div class='top-note' style='border-color:#7e2b2b;background:#241417'>"
-               "<b>rclone не встановлено</b> — оффсайт-бекапи не працюватимуть. "
+               "<b>Інструмент не знайдено на сервері (rclone)</b> — оффсайт-бекапи не працюватимуть. "
                "Локальний бекап (сторінка «Резервні копії») лежить на тому ж сервері: якщо диск помре, "
                "загинуть і дані, і їхні копії. Третя копія на віддаленому сховищі (3-2-1) рятує саме від цього.<br>"
-               "<pre>sudo apt install rclone\n"
-               "# або новіша версія:\n"
-               "curl https://rclone.org/install.sh | sudo bash</pre></div>")
+               f"<pre>{e(install_hint)}</pre></div>")
     else:
         top = (f"<div class='top-note'>rclone: <span class='ok'>{e(ver)}</span> — "
                f"локальні tar.gz з «Резервних копій» синхронізуються на віддалені сховища.</div>")
@@ -458,7 +469,7 @@ def offsite_add(req: Request, name: str = Form(""), ttype: str = Form(""),
     ok = False
     if tp in TYPES and NAME_RE.match(name):
         if tp == "local_dir":
-            ok = bool(LOCAL_RE.match(rp))
+            ok = bool(LOCAL_RE.match(rp)) or (not IS_LINUX and bool(WIN_LOCAL_RE.match(rp)))
         else:
             ok = bool(PATH_RE.match(rp)) and ":" in rp.split("/")[0]
     if not ok:

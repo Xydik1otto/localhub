@@ -193,7 +193,7 @@ def _env_masked(compose):
 def _back():
     return ("<p style='margin:0 0 12px'><a href='/composer' style='display:inline-block;padding:8px 14px;"
             "border:1px solid #333b4c;border-radius:9px;background:#232a37;color:#c6cdd9'>"
-            "← До списку стеків</a></p>")
+            "До списку стеків</a></p>")
 
 
 def _apply_form(slug, label="Застосувати", cls=""):

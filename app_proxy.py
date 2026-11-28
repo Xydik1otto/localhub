@@ -199,7 +199,7 @@ def _backup(old_text: str) -> Path:
 
 
 def _write_cycle(info, new_text: str, action: str, detail: str) -> tuple:
-    """Бекап → запис → валідація → reload.
+    """Бекап -> запис -> валідація -> reload.
     Повертає (ok, err_kind, msg, reload_cmd) — усі поля чистим текстом."""
     if not (info["host_path"] and info["writable"]):
         return False, "write", "Файл недоступний для запису", ""
@@ -279,7 +279,7 @@ def proxy_page(req: Request):
                  f"<code style='user-select:all'>sudo chmod o+r {e(info['host_path'])}</code> "
                  "<span class='mut'>або додайте user у групу caddy</span></div>")
     elif not info["writable"]:
-        note += ("<div class='top-note'>⚠ Режим <b>read-only</b>: файл не записуваний для user. "
+        note += ("<div class='top-note'>Режим <b>read-only</b>: файл не записуваний для user. "
                  "Маршрути можна лише генерувати для копіювання. Готова команда:"
                  f"<br><code style='user-select:all'>sudo chown user:user {e(info['host_path'])}</code></div>")
 
@@ -306,7 +306,7 @@ def proxy_page(req: Request):
             del_btn = (f"<form class='inline' method='post' action='/proxy/delete'>"
                        f"<input type='hidden' name='idx' value='{i}'>"
                        f"<button class='danger' onclick=\"return confirm('Видалити маршрут {e(dom)}? "
-                       f"Буде створено бекап і запущено валідацію.')\">✕</button></form>")
+                       f"Буде створено бекап і запущено валідацію.')\">Видалити</button></form>")
         rows += (f"<tr><td><b>{e(dom)}</b></td>"
                  f"<td><code>{e(b['upstream'] or '—')}</code></td>"
                  f"<td class='mut'>{len(b['lines'])} рядків</td>"
@@ -324,7 +324,7 @@ def proxy_page(req: Request):
 </div><p class='mut'>Перед записом створюється бекап, потім caddy validate; при помилці конфіг відкочується.</p></form></div>""")
     else:
         add_form = ("<div class='card'><p class='mut'>Файл не записуваний — заповніть форму, і блок "
-                    "буде згенеровано для копіювання вручну.</p>"
+                    "буде підготовлено для копіювання вручну.</p>"
                     """<form method='post' action='/proxy/add'>
 <div class='row'>
 <input name='domain' placeholder='Домен' maxlength='100' required style='flex:2;min-width:220px'>
@@ -407,7 +407,7 @@ def proxy_add(req: Request, domain: str = Form(""), target: str = Form("")):
                 + f"<div class='card'><pre style='user-select:all'>{e(block)}</pre>"
                   f"<p>Команди{sudo_note}:</p>"
                   f"<pre style='user-select:all'>{e(cmds)}</pre></div>"
-                + "<p><a href='/proxy'>← Назад</a></p>")
+                + "<p><a href='/proxy'>Назад</a></p>")
         return page("Reverse proxy", body, "/proxy")
 
     text = _read_conf(info)

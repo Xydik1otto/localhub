@@ -258,7 +258,7 @@ def _install_body(note=""):
 </div>
 <h2>3 · З каталогу готових (в один клік)</h2>
 <div class='card'>
-<p class='mut' style='margin-top:0'>Популярні selfhosted-сервіси з офіційними minimal-compose (містять only required mounts). Обираєш → відкривається превʼю → «Підтвердити встановлення».</p>
+<p class='mut' style='margin-top:0'>Популярні selfhosted-сервіси з офіційними minimal-compose (містять only required mounts). Обираєш -> відкривається превʼю -> «Підтвердити встановлення».</p>
 <div class='row'>{preset_buttons}</div>
 </div>
 <h2>4 · З GitHub-репозиторію</h2>
@@ -276,7 +276,7 @@ def _install_body(note=""):
     docs = """
 <h2>Як це працює</h2>
 <div class='card'>
-<p>1. <b>Завантажуєш</b> compose (файлом / посиланням / з репозиторію / з каталогу) → валідація (YAML, захист від небезпечних host-шляхів поза <code>~</code>, попередження про небезпечні пункти).</p>
+<p>1. <b>Завантажуєш</b> compose (файлом / посиланням / з репозиторію / з каталогу) -> валідація (YAML, захист від небезпечних host-шляхів поза <code>~</code>, попередження про небезпечні пункти).</p>
 <p>2. <b>«Встановити»</b> = <code>docker compose -p &lt;назва&gt; up -d</code> у <code>~/infra/installs/&lt;назва&gt;</code>. Після встановлення показується вивід команди + пост-перевірка (які контейнери піднялися і на яких портах).</p>
 <p>3. <b>«Видалити»</b> = <code>docker compose down</code> (без -v). Якщо у compose є іменовані томи — папка лишається (дані не чіпаємо).</p>
 <p class='mut'>Порти, з яких стукотять сервіси після встановлення, зʼявляться у пост-перевірці; щоб додати ярличок у розділ «Сервіси» — «Додати сервіс» там же.</p>
@@ -378,7 +378,7 @@ def _preset_buttons() -> str:
             continue
         items += (f"<form class='inline' method='post' action='/install/preset'>"
                   f"<input type='hidden' name='preset' value='{e(name)}'>"
-                  f"<button class='gray' data-tip='{e(pr['desc'])}'>{e(name)} ⇢</button></form> ")
+                  f"<button class='gray' data-tip='{e(pr['desc'])}'>{e(name)}</button></form> ")
     return items
 
 
@@ -402,7 +402,7 @@ async def install_preset(req: Request, preset: str = Form("")):
               f"<div class='row' style='margin-top:10px'>"
               f"<input name='name' value='{e(preset)}' maxlength='40' required>"
               f"<button>Підтвердити встановлення</button></div></form></div>"
-              "<p><a href='/install'>← До встановлення</a></p>")
+              "<p><a href='/install'>До встановлення</a></p>")
     return page("Встановлення сервісів", body, active="/install")
 
 
@@ -529,7 +529,7 @@ async def install_from_url(req: Request, url: str = Form("")):
               f"<input name='name' value='{e(stem)}' maxlength='40' required "
               f"data-tip='Назва стеку для встановлення'>"
               f"<button>Підтвердити встановлення</button></div></form></div>"
-              "<p><a href='/install'>← До встановлення</a></p>")
+              "<p><a href='/install'>До встановлення</a></p>")
     audit("service_fromurl_preview", url[:120])
     return page("Встановлення сервісів", body, active="/install")
 
@@ -582,7 +582,7 @@ async def install_scan(req: Request, repo: str = Form("")):
             break
     body = (head(f"GitHub: {e(u)}/{e(r)}", "Знайдені compose-файли в корені репозиторія")
             + files_html + readme_html
-            + "<p><a href='/install'>← До встановлення</a></p>")
+            + "<p><a href='/install'>До встановлення</a></p>")
     audit("service_scan", f"{u}/{r}: {len(composes)} compose-файлів")
     return page("Встановлення сервісів", body, active="/install")
 

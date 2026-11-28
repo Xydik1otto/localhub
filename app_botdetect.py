@@ -2,11 +2,11 @@
 """LocalHub v2 — розпізнавання ботів і сканерів.
 
 Джерела (24 години):
-  • journalctl -u ssh/sshd: Failed password → 'ssh_bruteforce';
-    Invalid user → 'invalid_user_hunt'; 'Connection closed by … [preauth]'
-    без автентифікації → 'ssh_scanner' (лише якщо ≥3 рази за годину з одного IP);
+  • journalctl -u ssh/sshd: Failed password -> 'ssh_bruteforce';
+    Invalid user -> 'invalid_user_hunt'; 'Connection closed by … [preauth]'
+    без автентифікації -> 'ssh_scanner' (лише якщо ≥3 рази за годину з одного IP);
   • /var/log/caddy/ access-логи (якщо існують): User-Agent
-    bot|crawler|spider|curl|python-requests → 'web_crawler'.
+    bot|crawler|spider|curl|python-requests -> 'web_crawler'.
 
 GET /bots — агрегація за IP: типи (badge-и), кількість подій, перший/останній
 час, оцінка (>50 «впевнено бот», 10–50 «ймовірно», <10 «можливо»), кнопка
@@ -57,7 +57,7 @@ except Exception:
 
 
 def _parse_iso(tok: str):
-    """'2026-11-05T10:23:01+0200' → naive datetime (UTC-агностично) або None."""
+    """'2026-11-05T10:23:01+0200' -> naive datetime (UTC-агностично) або None."""
     try:
         dt = datetime.fromisoformat(tok)
         return dt.replace(tzinfo=None)

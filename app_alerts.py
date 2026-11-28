@@ -8,7 +8,8 @@ from urllib.request import Request as _Req, urlopen as _urlopen
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from common import AUDIT_FILE, DATA, LAN_RE, audit, e, head, page, run_cmd, session_ok, set_ip
+from common import (AUDIT_FILE, DATA, IS_LINUX, LAN_RE, audit, e, head, page,
+                    run_cmd, session_ok, set_ip)
 
 router = APIRouter()
 
@@ -122,6 +123,9 @@ def send_all(cfg: dict, text: str) -> list:
 
 # ---------- джерела подій ----------
 def _ssh_data():
+    # journalctl є лише на Linux: на Windows/macOS SSH-статистика недоступна
+    if not IS_LINUX:
+        return None
     try:
         from app_admin import ssh_summary
         return ssh_summary()
@@ -130,6 +134,9 @@ def _ssh_data():
 
 
 def _accepted_external() -> list:
+    # journalctl — тільки Linux; на інших ОС зовнішніх входів не бачимо
+    if not IS_LINUX:
+        return []
     out = run_cmd(["journalctl", "-u", "ssh", "-u", "sshd", "--since", "-1 hour",
                    "--no-pager", "-o", "short"], timeout=20)
     evs = []
@@ -143,6 +150,9 @@ def _accepted_external() -> list:
 
 
 def _ban_ips() -> list:
+    # fail2ban/journalctl — лише Linux; на інших ОС перевірка недоступна
+    if not IS_LINUX:
+        return []
     ips = []
     out = run_cmd(["sudo", "-n", "fail2ban-client", "status", "sshd"], timeout=15)
     m = re.search(r"IP list:\s*(\S.*)", out)
@@ -185,9 +195,7 @@ def _monitor_once():
     if not active_targets(cfg):
         return
     ev = cfg.get("events") or DEFAULT_EVENTS
-    s = _ssh_data()
-    if not s:
-        return
+    s = _ssh_data()  # None на не-Linux: SSH/fail2ban події пропускаються
     state = load_state()
     now = time.time()
     changed = False
@@ -197,54 +205,55 @@ def _monitor_once():
             if not ok:
                 audit("alerts_send_fail", f"{label}: {msg[:80]}")
 
-    # --- невдалі входи SSH ---
-    failed = int(s.get("failed", 0))
-    prev_failed = int(state.get("last_failed", 0))
-    if failed < prev_failed:
-        state["last_failed"] = failed
-        changed = True
-    elif failed > prev_failed and ev.get("failed_ssh"):
-        ips = s.get("ips") or {}
-        top = sorted(ips.items(), key=lambda kv: -kv[1])[:3]
-        top_s = ", ".join(f"{ip} ({n})" for ip, n in top) or "—"
-        key = "failed:" + (top[0][0] if top else "general")
-        if _dedup(state, key, now):
-            notify(f"⚠ Невдалих входів: {failed} за останню добу, топ IP: {top_s}")
+    if s:
+        # --- невдалі входи SSH (тільки Linux) ---
+        failed = int(s.get("failed", 0))
+        prev_failed = int(state.get("last_failed", 0))
+        if failed < prev_failed:
+            state["last_failed"] = failed
             changed = True
-        state["last_failed"] = failed
-        changed = True
-
-    # --- нові бани fail2ban ---
-    ban_ips = _ban_ips()
-    known_bans = set(state.get("known_bans", []))
-    new_bans = [ip for ip in ban_ips if ip not in known_bans]
-    if new_bans and ev.get("ban"):
-        for ip in new_bans:
-            if _dedup(state, "ban:" + ip, now):
-                notify(f"🚫 Новий бан fail2ban: {ip}")
+        elif failed > prev_failed and ev.get("failed_ssh"):
+            ips = s.get("ips") or {}
+            top = sorted(ips.items(), key=lambda kv: -kv[1])[:3]
+            top_s = ", ".join(f"{ip} ({n})" for ip, n in top) or "—"
+            key = "failed:" + (top[0][0] if top else "general")
+            if _dedup(state, key, now):
+                notify(f"Невдалих входів: {failed} за останню добу, топ IP: {top_s}")
                 changed = True
-    if ban_ips or new_bans:
-        state["known_bans"] = ban_ips
-        state["last_bans"] = len(ban_ips)
-        changed = True
+            state["last_failed"] = failed
+            changed = True
 
-    # --- успішний вхід із зовнішнього IP ---
-    if ev.get("external_session"):
-        seen = state.get("last_ok", [])
-        for user, ip in _accepted_external():
-            tag = f"{user}@{ip}"
-            if tag not in seen and _dedup(state, "ok:" + ip, now):
-                notify(f"⚠ Зовнішній вхід: {tag}")
-                changed = True
-            if tag not in seen:
-                seen.append(tag)
-        state["last_ok"] = seen[-50:]
+        # --- нові бани fail2ban (тільки Linux) ---
+        ban_ips = _ban_ips()
+        known_bans = set(state.get("known_bans", []))
+        new_bans = [ip for ip in ban_ips if ip not in known_bans]
+        if new_bans and ev.get("ban"):
+            for ip in new_bans:
+                if _dedup(state, "ban:" + ip, now):
+                    notify(f"Новий бан fail2ban: {ip}")
+                    changed = True
+        if ban_ips or new_bans:
+            state["known_bans"] = ban_ips
+            state["last_bans"] = len(ban_ips)
+            changed = True
 
-    # --- блокування входу в сам LocalHub ---
+        # --- успішний вхід із зовнішнього IP (тільки Linux) ---
+        if ev.get("external_session"):
+            seen = state.get("last_ok", [])
+            for user, ip in _accepted_external():
+                tag = f"{user}@{ip}"
+                if tag not in seen and _dedup(state, "ok:" + ip, now):
+                    notify(f"Зовнішній вхід: {tag}")
+                    changed = True
+                if tag not in seen:
+                    seen.append(tag)
+            state["last_ok"] = seen[-50:]
+
+    # --- блокування входу в сам LocalHub (крос-платформенно, через аудит-файл) ---
     locks = _lockout_count()
     if locks > int(state.get("last_lockout", 0)) and ev.get("login_lockout"):
         if _dedup(state, "lockout", now):
-            notify(f"🔒 LocalHub: блокування входу (login_lockout), всього подій: {locks}")
+            notify(f"LocalHub: блокування входу (login_lockout), всього подій: {locks}")
         state["last_lockout"] = locks
         changed = True
     elif locks < int(state.get("last_lockout", 0)):
@@ -284,19 +293,24 @@ def alerts_page(req: Request, err: str = "", test: str = ""):
 
     note = ""
     if err == "fmt":
-        note = ("<div class='top-note'><span class='err'>✗</span> Некоректний формат token "
+        note = ("<div class='top-note'>Некоректний формат token "
                 "(має бути 123456:ABC-DEF…) або chat_id (ціле число, можливо з мінусом).</div>")
     elif err == "max":
-        note = f"<div class='top-note'><span class='err'>✗</span> Максимум {MAX_TARGETS} цілей.</div>"
+        note = f"<div class='top-note'>Максимум {MAX_TARGETS} цілей.</div>"
     elif err == "notfound":
-        note = "<div class='top-note'><span class='err'>✗</span> Ціль не знайдена.</div>"
+        note = "<div class='top-note'>Ціль не знайдена.</div>"
     if test:
         from urllib.parse import unquote as _uq
         if test == "ok":
-            note += "<div class='top-note'><span class='ok'>✓</span> Тестове повідомлення надіслано — перевір Telegram.</div>"
+            note += "<div class='top-note'>Тестове повідомлення надіслано — перевір Telegram.</div>"
         elif test.startswith("fail:"):
-            note += (f"<div class='top-note'><span class='err'>✗</span> Помилка тесту: "
+            note += (f"<div class='top-note'>Помилка тесту: "
                      f"{e(_uq(test[5:]))}</div>")
+    if not IS_LINUX:
+        # SSH/fail2ban-перевірки недоступні поза Linux; сповіщення працюють незалежно
+        note += ("<div class='top-note'><span class='mut'>SSH- та fail2ban-перевірки недоступні "
+                 "на цій ОС (потрібен Linux). Надсилання сповіщень і подія блокування входу "
+                 "працюють як зазвичай.</span></div>")
 
     boxes = "".join(
         f"<label style='display:block;margin:4px 0'><input type='checkbox' name='{k}' "
@@ -315,10 +329,10 @@ def alerts_page(req: Request, err: str = "", test: str = ""):
                  f"<input type='hidden' name='idx' value='{i}'><button class='gray'>Тест</button></form> "
                  f"<form class='inline' method='post' action='/alerts/target/toggle'>"
                  f"<input type='hidden' name='idx' value='{i}'><button class='gray'>"
-                 f"{'⏸ Вимкнути' if t.get('enabled') else '▶ Увімкнути'}</button></form> "
+                 f"{'Вимкнути' if t.get('enabled') else 'Увімкнути'}</button></form> "
                  f"<form class='inline' method='post' action='/alerts/target/delete' "
                  f"onsubmit=\"return confirm('Видалити цю ціль?')\">"
-                 f"<input type='hidden' name='idx' value='{i}'><button class='danger'>✕</button></form></td></tr>")
+                 f"<input type='hidden' name='idx' value='{i}'><button class='danger'>Видалити</button></form></td></tr>")
     if not rows:
         rows = ("<tr><td colspan='5' class='mut'>Цілей ще немає — додай першу: "
                 "бот від @BotFather + chat_id.</td></tr>")
@@ -326,19 +340,32 @@ def alerts_page(req: Request, err: str = "", test: str = ""):
     status = "enabled" if cfg.get("enabled") else "disabled"
     s = _ssh_data() or {}
     top = sorted((s.get("ips") or {}).items(), key=lambda kv: -kv[1])[:5]
+    # SSH/fail2ban-джерела є лише на Linux — на інших ОС показуємо «недоступно»
+    if IS_LINUX:
+        stat_failed = (f"<div class='kv'><span>Останній рівень failed (24 год)</span>"
+                       f"<span>{e(state.get('last_failed', 0))}</span></div>")
+        stat_bans = (f"<div class='kv'><span>Відстежуваних банів</span>"
+                     f"<span>{e(state.get('last_bans', 0))}</span></div>")
+        stat_ips = (f"<div class='kv'><span>Топ зовнішніх IP</span>"
+                    f"<span class='mut'>{e(', '.join(ip for ip, _ in top) or '—')}</span></div>")
+    else:
+        _na = "<span class='mut'>недоступно (потрібен Linux)</span>"
+        stat_failed = f"<div class='kv'><span>Останній рівень failed (24 год)</span>{_na}</div>"
+        stat_bans = f"<div class='kv'><span>Відстежуваних банів</span>{_na}</div>"
+        stat_ips = f"<div class='kv'><span>Топ зовнішніх IP</span>{_na}</div>"
     stat_rows = "".join([
         f"<div class='kv'><span>Моніторинг</span><span class='badge {'ok' if cfg.get('enabled') else ''}'>{status}</span></div>",
         f"<div class='kv'><span>Активних цілей</span><span>{len(active_targets(cfg))} з {len(cfg.get('targets', []))}</span></div>",
-        f"<div class='kv'><span>Останній рівень failed (24 год)</span><span>{e(state.get('last_failed', 0))}</span></div>",
-        f"<div class='kv'><span>Відстежуваних банів</span><span>{e(state.get('last_bans', 0))}</span></div>",
+        stat_failed,
+        stat_bans,
         f"<div class='kv'><span>Дедуп повідомлень</span><span class='mut'>30 хв на IP</span></div>",
-        f"<div class='kv'><span>Топ зовнішніх IP</span><span class='mut'>{e(', '.join(ip for ip, _ in top) or '—')}</span></div>",
+        stat_ips,
     ])
 
     body = f"""
 {head('Сповіщення', 'Telegram-сповіщення про події безпеки. Можна додати кілька ботів/чатів — всі активні отримають повідомлення.')}
 {note}
-<h2>Цілі (боти/чати) <span class='mut' data-tip='Кожна ціль — пара токен бота + chat_id. Повідомлення надсилаються всім активним одночасно.'>ⓘ</span></h2>
+<h2>Цілі (боти/чати) <span class='mut' data-tip='Кожна ціль — пара токен бота + chat_id. Повідомлення надсилаються всім активним одночасно.'>деталі</span></h2>
 <div class='card'>
 <table><tr><th>Назва</th><th>Токен</th><th>Chat ID</th><th>Стан</th><th>Дії</th></tr>{rows}</table>
 <h2 style='margin-top:18px'>Додати ціль</h2>

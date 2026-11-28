@@ -3,14 +3,15 @@
 
 Секції:
   а) Моделі — стан кожної встановленої моделі проти реєстру ollama.com
-     (curl https://ollama.com/<base>/tags, максимум 15 моделей за один чек,
+     (curl https://ollama.com/<base>/tags, на Windows — резерв через urllib,
+     максимум 15 моделей за один чек,
      результати кешуються в DATA/update_check.json з TTL 6 год);
   б) Панель і система — версія Ollama, версія панелі, ОС, apt-оновлення.
 
 Оновлення НІКОЛИ не качаються автоматично — лише кнопка «Оновити модель»
 запускає pull (реюз pull_jobs з app_models).
 """
-import json, re, threading, time, uuid
+import json, platform as _platform, re, threading, time, uuid
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -19,8 +20,8 @@ from urllib.request import Request as _Req, urlopen as _urlopen
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from common import (DATA, OLLAMA, PANEL_VERSION, audit, e, fmt_size, head,
-                    ollama_api, page, run_cmd, session_ok, set_ip)
+from common import (DATA, IS_LINUX, IS_WINDOWS, OLLAMA, PANEL_VERSION, audit, e,
+                    fmt_size, head, ollama_api, page, run_cmd, session_ok, set_ip)
 
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
@@ -105,14 +106,27 @@ def _sorted_models(tags_raw: list) -> list:
 _check = {"running": False, "done": 0, "total": 0}
 _check_lock = threading.Lock()
 
-def _fetch_registry_tags(base: str):
-    """Список тегів з https://ollama.com/<base>/tags (curl, ≤10 с) або None."""
-    out = run_cmd(["curl", "-sL", "--max-time", "10",
-                   "https://ollama.com/library/" + base + "/tags"], timeout=15)
-    if not out:
-        return None
-    found = set(re.findall(r"\b" + re.escape(base) + r":([A-Za-z0-9._+\-]+)", out))
+def _parse_tags(page_html: str, base: str):
+    """Теги моделі з HTML-сторінки реєстру (спільний парсинг для curl і urllib)."""
+    found = set(re.findall(r"\b" + re.escape(base) + r":([A-Za-z0-9._+\-]+)", page_html))
     return sorted(t for t in found if TAG_RE.match(t))[:MAX_TAGS]
+
+def _fetch_registry_tags(base: str):
+    """Список тегів з https://ollama.com/<base>/tags (curl, ≤10 с; на Windows
+    повтор через urllib, якщо curl недоступний) або None."""
+    url = "https://ollama.com/library/" + base + "/tags"
+    out = run_cmd(["curl", "-sL", "--max-time", "10", url], timeout=15)
+    if out:
+        return _parse_tags(out, base)
+    if IS_WINDOWS:
+        # curl на Windows буває відсутній або блокований — повторна спроба через urllib
+        try:
+            req = _Req(url, headers={"User-Agent": "LocalHub-panel"})
+            with _urlopen(req, timeout=10) as resp:
+                return _parse_tags(resp.read().decode("utf-8", "replace"), base)
+        except Exception:
+            return None
+    return None
 
 def _check_worker(pairs: list, local_names: set):
     results: dict = {}
@@ -157,7 +171,7 @@ def _models_rows(models: list, results: dict) -> str:
                 f"<input type='hidden' name='model' value='{e(base)}'>"
                 f"<input type='hidden' name='tag' value='{e(t)}'>"
                 f"<button class='gray' data-tip='ollama pull {e(base)}:{e(t)} "
-                f"(канал вузький — завантаження йде у фоні)'>⬇ {e(t)}</button></form>"
+                f"(канал вузький — завантаження йде у фоні)'>{e(t)}</button></form>"
                 for t in r["new"][:MAX_PULL_BTNS])
             extra = (f" <span class='mut'>…та ще {len(r['new']) - MAX_PULL_BTNS}</span>"
                      if len(r["new"]) > MAX_PULL_BTNS else "")
@@ -180,16 +194,23 @@ def _models_rows(models: list, results: dict) -> str:
 def _sys_stats() -> str:
     oll_v = (run_cmd(["ollama", "--version"]).strip().splitlines() or [""])[0]
     oll_v = oll_v.replace("ollama version is", "").strip() or "—"
-    try:
-        pretty = next(l.split("=", 1)[1].strip('"') for l in
-                      Path("/etc/os-release").read_text().splitlines()
-                      if l.startswith("PRETTY_NAME="))
-    except Exception:
-        pretty = "—"
-    # grep -c повертає код 1 при нульовій кількості — "|| true" зберігає вивід "0"
-    apt_out = run_cmd(["bash", "-c",
-                       "apt list --upgradable 2>/dev/null | grep -c upgradable || true"]).strip()
-    apt_n = apt_out if apt_out.isdigit() else "—"
+    if IS_LINUX:
+        try:
+            pretty = next(l.split("=", 1)[1].strip('"') for l in
+                          Path("/etc/os-release").read_text().splitlines()
+                          if l.startswith("PRETTY_NAME="))
+        except Exception:
+            pretty = "—"
+    else:
+        # поза Linux /etc/os-release немає — ім'я ОС зі стандартного platform
+        pretty = " ".join(x for x in (_platform.system(), _platform.release()) if x) or "—"
+    if IS_LINUX:
+        # grep -c повертає код 1 при нульовій кількості — "|| true" зберігає вивід "0"
+        apt_out = run_cmd(["bash", "-c",
+                           "apt list --upgradable 2>/dev/null | grep -c upgradable || true"]).strip()
+        apt_n = apt_out if apt_out.isdigit() else "—"
+    else:
+        apt_n = "—"  # apt є лише в Linux — на інших ОС показуємо прочерк
     return "<div class='row'>" + "".join([
         f"<div class='card stat'><div class='v'>{e(oll_v)}</div>"
         f"<div class='l'>Версія Ollama</div></div>",
@@ -208,10 +229,10 @@ async function pollCheck(){
     const d=await (await fetch('/updates/check/status')).json();
     const b=document.getElementById('checknote');
     if(d.running){sawRunning=true;
-      b.innerHTML='⏳ Перевіряю оновлення… '+d.done+'/'+d.total+' (кожна модель — до 10 с)';
+      b.innerHTML='Перевіряю оновлення… '+d.done+'/'+d.total+' (кожна модель — до 10 с)';
       setTimeout(pollCheck,1500);}
     else if(sawRunning){
-      b.innerHTML='✓ Перевірку оновлень завершено ('+d.total+' моделей). Оновлюю сторінку…';
+      b.innerHTML='Перевірку оновлень завершено ('+d.total+' моделей). Оновлюю сторінку…';
       setTimeout(()=>location.reload(),1200);}
   }catch(e){setTimeout(pollCheck,3000);}
 }
@@ -240,7 +261,7 @@ def updates_page(req: Request, pull: str = "", err: str = ""):
 
     note = ""
     if pull:
-        note += (f"<div class='top-note'><span class='ok'>✓</span> Запущено завантаження "
+        note += (f"<div class='top-note'>Запущено завантаження "
                  f"<b>{e(pull[:80])}</b> — прогрес у розділі «Моделі».</div>")
     if err == "name":
         note += "<div class='top-note'><span class='err'>Некоректне ім'я моделі або тегу.</span></div>"
@@ -248,12 +269,12 @@ def updates_page(req: Request, pull: str = "", err: str = ""):
     with _check_lock:
         running = _check["running"]
     check_btn = (f"<form class='inline' method='post' action='/updates/check'>"
-                 f"<button{' disabled' if running else ''}>⟳ Перевірити оновлення</button></form>"
+                 f"<button{' disabled' if running else ''}>Перевірити оновлення</button></form>"
                  f"<span id='checknote' class='mut' style='margin-left:10px'></span>"
                  f"<span class='mut' style='margin-left:10px'>{age_html}</span>")
 
     body = (head("Оновлення", "Пасивна перевірка нових версій моделей, панелі та системи")
-            + "<div class='top-note'>⚠ Оновлення не качаються автоматично — канал вузький "
+            + "<div class='top-note'>Оновлення не качаються автоматично — канал вузький "
               "(~0.3 МБ/с). Панель лише повідомляє про наявність нових версій; "
               "завантаження — тільки вручну, кнопкою.</div>"
             + note

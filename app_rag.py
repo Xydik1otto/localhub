@@ -181,9 +181,9 @@ def search(st, qvec, top=TOP_K):
 def _msg_html(msg, err):
     out = ""
     if msg:
-        out += f"<div class='top-note'><span class='ok'>✓</span> {e(msg)}</div>"
+        out += f"<div class='top-note'>{e(msg)}</div>"
     if err:
-        out += f"<div class='top-note'><span class='err'>✗</span> {e(err)}</div>"
+        out += f"<div class='top-note'>{e(err)}</div>"
     return out
 
 
@@ -221,7 +221,7 @@ def rag_page(req: Request, msg: str = "", err: str = ""):
 
     note = ""
     if not has_embed_model():
-        note = ("<div class='top-note'><b>⚠ Моделі ембедингів немає.</b> "
+        note = ("<div class='top-note'><b>Моделі ембедингів немає.</b> "
                 "Додавання документів і запити потребують nomic-embed-text. Виконай на сервері:"
                 "<pre>ollama pull nomic-embed-text</pre></div>")
 
@@ -380,7 +380,7 @@ def rag_ask(req: Request, q: str = Form(""), model: str = Form("")):
     if not any(st["vectors"].values()):
         answer_html = "<p class='err'>Сховище порожнє — спочатку додай документи.</p>"
     elif not has_embed_model():
-        answer_html = ("<div class='top-note'><b>⚠ Моделі ембедингів немає.</b>"
+        answer_html = ("<div class='top-note'><b>Моделі ембедингів немає.</b>"
                        "<pre>ollama pull nomic-embed-text</pre></div>")
     else:
         qvec = embed(q)
@@ -409,7 +409,7 @@ def rag_ask(req: Request, q: str = Form(""), model: str = Form("")):
                                    f"<h2>Джерела</h2><div class='card'>{src_rows}</div>")
 
     note = "" if has_embed_model() else (
-        "<div class='top-note'><b>⚠ Моделі ембедингів немає.</b>"
+        "<div class='top-note'><b>Моделі ембедингів немає.</b>"
         "<pre>ollama pull nomic-embed-text</pre></div>")
     sel_html, sel_note = _models_select()
     ask_form = (f"<form method='post' action='/rag/ask'>"
@@ -419,5 +419,5 @@ def rag_ask(req: Request, q: str = Form(""), model: str = Form("")):
     body = (head("Питай свої документи", "Відповідь на запит із бази знань")
             + answer_html
             + "<h2>Ще один запит</h2><div class='card'>" + ask_form + "</div>"
-            + f"<p style='margin-top:14px'><a href='/rag'>← До бази знань</a></p>")
+            + f"<p style='margin-top:14px'><a href='/rag'>До бази знань</a></p>")
     return page("Відповідь", body, "/rag")

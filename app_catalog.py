@@ -665,9 +665,9 @@ def _svc_note(q):
     name = next((s.get("name") for s in get_services_catalog() if s.get("slug") == st),
                 (rec or {}).get("name") or st)
     if rec and rec.get("status") == "deployed":
-        return (f"<div class='top-note'><span class='ok'>✅ «{e(name)}» встановлено "
+        return (f"<div class='top-note'><span class='ok'>«{e(name)}» встановлено "
                 f"(docker compose -p {e(st)} up -d). Порт — в описі сервісу вище.</span></div>")
-    return (f"<div class='top-note'><span class='err'>❌ Помилка встановлення «{e(name)}» "
+    return (f"<div class='top-note'><span class='err'>Помилка встановлення «{e(name)}» "
             f"(статус: {e((rec or {}).get('status') or '?')}). Подробиці — у docker виводі "
             "на сторінці «Встановлення».</span></div>")
 
@@ -840,9 +840,9 @@ def catalog(req: Request):
         list_title = f"Всі моделі ({len(cat)}) · сторінка {pg} з {pages}"
         nav = ""
         if pg > 1:
-            nav += f"<a href='/catalog?all=1&page={pg - 1}'>← Попередня</a> "
+            nav += f"<a href='/catalog?all=1&page={pg - 1}'>Попередня</a> "
         if pg < pages:
-            nav += f"<a href='/catalog?all=1&page={pg + 1}'>Наступна →</a>"
+            nav += f"<a href='/catalog?all=1&page={pg + 1}'>Наступна</a>"
         if nav:
             list_title += f" <span class='mut' style='font-size:12px'>{nav}</span>"
         cards = "".join(_card(m, installed) for m in items)
@@ -890,7 +890,7 @@ def catalog(req: Request):
 
 @router.post("/catalog/service-install")
 def catalog_service_install(req: Request, slug: str = Form("")):
-    """Встановлення сервісу з «Рекомендованих»: готовий compose → валідація → docker compose up -d."""
+    """Встановлення сервісу з «Рекомендованих»: готовий compose -> валідація -> docker compose up -d."""
     if not session_ok(req):
         return LOGIN
     set_ip(req)
@@ -960,7 +960,7 @@ def catalog_search(req: Request, q: str = ""):
     if not q:
         body = (top + form + "<div class='card'><p class='mut'>Порожній запит — "
                 "введіть назву моделі.</p></div>"
-                + "<p><a href='/catalog'>← До каталогу</a></p>")
+                + "<p><a href='/catalog'>До каталогу</a></p>")
         return page("Пошук моделей", body, "/catalog")
 
     hf_html = ""
@@ -978,8 +978,8 @@ def catalog_search(req: Request, q: str = ""):
                     badges += f"<span class='badge'>{e(it['tag'])}</span>"
                 trs += (f"<tr><td><a href='https://huggingface.co/{e(it['id'])}' "
                         f"target='_blank' rel='noopener'><b>{e(it['id'])}</b></a></td>"
-                        f"<td>{e(it['author'])}</td><td>⬇ {it['dl']}</td>"
-                        f"<td>❤ {it['lk']}</td><td>{badges}</td></tr>")
+                        f"<td>{e(it['author'])}</td><td>{it['dl']}</td>"
+                        f"<td>{it['lk']}</td><td>{badges}</td></tr>")
             hf_html = ("<table><tr><th>Модель</th><th>Автор</th><th>Завантаження</th>"
                        "<th>Вподобання</th><th>Тип</th></tr>" + trs + "</table>")
     except Exception as ex:
@@ -1010,7 +1010,7 @@ def catalog_search(req: Request, q: str = ""):
     body = (top + form
             + "<h2 style='margin-top:16px'>Hugging Face</h2><div class='card'>" + hf_html + "</div>"
             + "<h2>Ollama Library</h2><div class='card'>" + ol_html + "</div>"
-            + "<p><a href='/catalog'>← До каталогу</a></p>")
+            + "<p><a href='/catalog'>До каталогу</a></p>")
     return page("Пошук моделей", body, "/catalog")
 
 
@@ -1026,7 +1026,7 @@ def catalog_hf_check(req: Request, url: str = Form("")):
     def _err(msg):
         body = (head("Імпорт з Hugging Face", "Перевірка репозиторію перед імпортом")
                 + f"<div class='card'><p class='err'>{msg}</p></div>"
-                + "<p><a href='/catalog'>← До каталогу</a></p>")
+                + "<p><a href='/catalog'>До каталогу</a></p>")
         return page("Імпорт з Hugging Face", body, "/catalog")
 
     try:
@@ -1070,14 +1070,14 @@ def catalog_hf_check(req: Request, url: str = Form("")):
         frows = "<tr><td colspan='2' class='mut'>GGUF-файлів у репозиторії не знайдено.</td></tr>"
     extra = f", показано перші 40" if len(gguf) > 40 else ""
     body = (head("Імпорт з Hugging Face", "Репозиторій знайдено через HF API")
-            + f"<div class='top-note'><b>⚠ {HF_CDN_NOTE}</b></div>"
+            + f"<div class='top-note'><b>{HF_CDN_NOTE}</b></div>"
             + "<div class='card'>"
               + f"<div class='kv'><span>Репозиторій</span><span>"
                 f"<a href='https://huggingface.co/{e(mid)}' target='_blank' rel='noopener'><b>{e(mid)}</b></a></span></div>"
               + f"<div class='kv'><span>Завантаження / вподобання</span>"
-                f"<span>⬇ {downloads} · ❤ {likes}</span></div>"
+                f"<span>{downloads} · {likes}</span></div>"
               + "</div>"
             + f"<h2>GGUF-файли ({len(gguf)}{extra})</h2>"
             + f"<div class='card'><table><tr><th>Файл</th><th>Розмір</th></tr>{frows}</table></div>"
-            + "<p><a href='/catalog'>← До каталогу</a></p>")
+            + "<p><a href='/catalog'>До каталогу</a></p>")
     return page("Імпорт з Hugging Face", body, "/catalog")

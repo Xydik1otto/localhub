@@ -211,9 +211,9 @@ def bench_page(req: Request, ok: str = "", err: str = ""):
 
     note = ""
     if ok == "run":
-        note = "<div class='top-note'><span class='ok'>✓</span> Бенчмарк запущено — прогрес нижче, оновлюється кожні 2 с.</div>"
+        note = "<div class='top-note'>Бенчмарк запущено — прогрес нижче, оновлюється кожні 2 с.</div>"
     elif err == "empty":
-        note = "<div class='top-note'><span class='err'>✗</span> Оберіть хоча б один набір задач і коректну модель.</div>"
+        note = "<div class='top-note'>Оберіть хоча б один набір задач і коректну модель.</div>"
 
     opts = "".join(f"<option value='{e(m.get('name', ''))}'>{e(m.get('name', ''))}</option>"
                    for m in models)

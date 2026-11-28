@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LocalHub v2 — безпечні оновлення сервісів: снапшот compose/.env, відкат, check-all."""
-import json, re, shutil, subprocess, time
+import json, re, shutil, subprocess, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -287,6 +287,61 @@ def _do_check_all():
             + e("\n".join(lines)) + "</pre>")
 
 
+# ---------- фоновий авточек ----------
+CHECK_INTERVAL = 45 * 60         # тик раз на 45 хв — щоб нічне вікно не промахнулось
+AUTO_KEY = "_auto"               # метадані автозапуску — у вкладеному ключі, окремо від slug-ів
+
+_BG_STARTED = False
+_BG_LOCK = threading.Lock()
+
+
+def _start_bg():
+    """Запуск демона автоперевірки оновлень (один раз на процес)."""
+    global _BG_STARTED
+    with _BG_LOCK:
+        if _BG_STARTED:
+            return
+        _BG_STARTED = True
+    threading.Thread(target=_bg_loop, daemon=True).start()
+
+
+def _bg_loop():
+    while True:
+        try:
+            _auto_tick()
+        except Exception as ex:   # тик мусить пережити будь-який збій
+            try:
+                audit("serviceupd_auto_err", repr(ex)[:200])
+            except Exception:
+                pass
+        time.sleep(CHECK_INTERVAL)
+
+
+def _auto_tick():
+    """Один тик автоперевірки: вночі (4:00–6:59), раз на добу, за живого docker."""
+    if not (4 <= time.localtime().tm_hour <= 6):
+        return                        # вдень не смикати
+    versions = _load_versions()
+    meta = versions.get(AUTO_KEY) or {}
+    last = meta.get("last") or versions.get("auto_last") or ""
+    if last:
+        try:                          # не частіше ніж раз на 20 год
+            if (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds() < 20 * 3600:
+                return
+        except (ValueError, TypeError):
+            pass
+    if not _docker("info", timeout=30):
+        audit("serviceupd_autock", "docker недоступний")
+        return
+    out = _do_check_all()
+    audit("serviceupd_auto", out[:120])
+    meta["last"] = _now_iso()
+    # чистий текст без тегів — для показу на сторінці
+    meta["result"] = re.sub(r"<[^>]*>", " ", out)[:400]
+    versions[AUTO_KEY] = meta
+    _save_versions(versions)
+
+
 # ---------- сторінка ----------
 def _render(note=""):
     idx = _load_index()
@@ -319,6 +374,13 @@ def _render(note=""):
     if not rows:
         rows = "<tr><td colspan='5' class='mut'>У індексі встановлень немає сервісів — встановіть їх у розділі «Встановлення».</td></tr>"
     snap_count = len([p for p in SNAPSHOTS_DIR.glob("*/*") if p.is_dir()])
+    # останній автозапуск фонової перевірки — показуємо лише коли є сервіси
+    auto_line = ""
+    if idx:
+        _am = versions.get(AUTO_KEY) or {}
+        auto_when = ((_am.get("last") or versions.get("auto_last") or "")[:19].replace("T", " ") or "ще не запускався")
+        auto_line = ("<p class='mut' style='font-size:12px'>Автоперевірка фоном: раз на 6 год, "
+                     f"лише вночі (4:00–6:59) — останній автозапуск: {e(auto_when)}.</p>")
     body = (head("Безпечні оновлення сервісів",
                  "Оновлення docker-сервісів з compose-снапшотом, журналом версій та автоматичним відкатом")
             + (f"<div class='top-note'>{note}</div>" if note else "")
@@ -330,6 +392,7 @@ def _render(note=""):
               "<form method='post' action='/service-updates/check-all'>"
               "<button>Перевірити оновлення всіх (pull --quiet)</button> "
               f"<span class='mut'>снапшотів у сховищі: {snap_count}</span></form>"
+              + auto_line +
               "<p class='mut' style='font-size:12px'>Порівняння за docker images --digests: "
               "якщо після pull з'явилися нові дайджести — їх буде пораховано; "
               "застосування змін — кнопкою «Оновити» біля сервісу.</p></div>")
@@ -342,6 +405,7 @@ def service_updates_page(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    _start_bg()                   # демон автоперевірки — раз на процес
     return _render()
 
 

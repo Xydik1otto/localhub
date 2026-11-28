@@ -76,11 +76,16 @@ try:
     app.include_router(app_botdetect.router)
 except Exception as ex:
     print("app_botdetect not loaded:", ex)
+try:
+    import app_bugs
+    app.include_router(app_bugs.router)
+except Exception as ex:
+    print("app_bugs not loaded:", ex)
 
 for _mod in ("app_uptime", "app_smart", "app_serviceupd", "app_swap", "app_apigw",
              "app_rag", "app_chat", "app_proxy", "app_notify", "app_usage",
              "app_users", "app_composer", "app_pwa", "app_offsite", "app_datasets",
-             "app_console", "app_creds", "app_docker", "app_menu", "app_genlog"):
+             "app_console", "app_creds", "app_docker", "app_menu", "app_genlog", "app_look"):
     try:
         _m = __import__(_mod)
         app.include_router(_m.router)
@@ -154,11 +159,13 @@ def dash(req: Request):
         for s in items:
             up = tcp_up(s["port"])
             tiles += (f"<div class='card' data-tip='{e(s.get('desc',''))}'><span class='dot {'up' if up else 'down'}'></span>"
-                      f"<b>{e(s['name'])}</b> <a href='{e(s['url'])}' style='float:right' title='Відкрити'>↗</a>"
+                      f"<b>{e(s['name'])}</b> <a href='{e(s['url'])}' style='float:right' title='Відкрити'>Відкрити</a>"
                       f"<br><span class='mut' style='font-size:12px'>{e(s['url'])}</span></div>")
         tiles += "</div>"
-    try: load1 = os.getloadavg()[0]
-    except Exception: load1 = 0.0
+    # load_avg() — крос-платформенна обгортка (на Windows повертає None)
+    _avg = common.load_avg()
+    load1 = _avg[0] if _avg is not None else None
+    load_txt = "—" if load1 is None else f"{load1:.2f}"
     try:
         mem_t, mem_u = mem_info(); mem_pct = round(mem_u / mem_t * 100)
     except Exception:
@@ -183,11 +190,11 @@ def dash(req: Request):
     sec = _ssh_ok_count()
     stats = f"""
 <div class='row'>
-<div class='card stat'><a href='/system/load'><div class='v'>{load1:.2f}</div><div class='l'>Load 1 хв / 8 ядер</div></a></div>
+<div class='card stat'><a href='/system/load'><div class='v'>{load_txt}</div><div class='l'>Load 1 хв / 8 ядер</div></a></div>
 <div class='card stat'><a href='/system/mem'><div class='v'>{mem_pct}%</div><div class='l'>RAM {mem_u//2**20}/{mem_t//2**20} МБ</div><div class='bar g'><i style='width:{mem_pct}%'></i></div></a></div>
 <div class='card stat'><a href='/system/gpu'><div class='v'>{'—' if gu is None else str(gu)+'%'}</div><div class='l'>GPU{' ' + str(gmu)+'/'+str(gmt)+' МБ' if gu is not None else ' недоступний'}</div></a></div>
 <div class='card stat'><a href='/models' style='color:inherit;text-decoration:none'><div class='v'>{n_models}</div><div class='l'>Моделей Ollama</div></a></div>
-<div class='card stat'><a href='/security' style='color:inherit;text-decoration:none'><div class='v' style="color:{'var(--ok)' if sec['failed']==0 else 'var(--warn)'}">{'✓ 0' if sec['failed']==0 else '⚠ '+str(sec['failed'])}</div><div class='l'>Невдалих SSH за 24 год</div></a></div>
+<div class='card stat'><a href='/security' style='color:inherit;text-decoration:none'><div class='v' style="color:{'var(--ok)' if sec['failed']==0 else 'var(--warn)'}">{'0' if sec['failed']==0 else str(sec['failed'])}</div><div class='l'>Невдалих SSH за 24 год</div></a></div>
 <div class='card stat'><a href='/system/uptime'><div class='v'>{upt_s}</div><div class='l'>Аптайм сервера</div></a></div></div>"""
     out = run_cmd(["docker", "ps", "--format", "{{.Names}}|{{.Status}}"], 8)
     rows = ""
@@ -195,14 +202,14 @@ def dash(req: Request):
         if "|" not in line: continue
         n, s = line.split("|", 1)
         btn = (f"<form class='inline' method='post' action='/action/restart'><input type='hidden' name='name' value='{e(n)}'>"
-               f"<button class='gray' {'disabled' if n not in DOCKER_WHITELIST else ''} title='Перезапустити'>↻</button></form>")
+               f"<button class='gray' {'disabled' if n not in DOCKER_WHITELIST else ''} title='Перезапустити'>Перезапустити</button></form>")
         rows += f"<tr><td>{e(n)}</td><td>{e(s)}</td><td>{btn}</td></tr>"
     ct = f"<table><tr><th>Контейнер</th><th>Статус</th><th></th></tr>{rows}</table>" if rows else "<p class='mut'>docker недоступний</p>"
-    models_link = "<a href='/models'>Керувати моделями →</a>" if n_models else ""
-    body = (head("Дашборд", "Стан сервера, сервісів і безпеки. Наведений на плитку — опис; ↗ — відкрити сервіс.")
+    models_link = "<a href='/models'>Керувати моделями</a>" if n_models else ""
+    body = (head("Дашборд", "Стан сервера, сервісів і безпеки. Наведений на плитку — опис.")
             + stats + tiles
-            + f"<h2><a href='/system/docker' style='color:inherit;text-decoration:none'>Docker-контейнери</a> <span class='mut' data-tip='Перезапуск дозволений лише для сервісів із білого списку. Системні сервіси (ollama, ssh) — через Cockpit → Services.'>ⓘ</span></h2><div class='card'>{ct}</div>"
-            + (f"<div class='top-note'>Моделей Ollama: <b>{n_models}</b> · {models_link} · <a href='/datasets'>Датасети →</a></div>"))
+            + f"<h2><a href='/system/docker' style='color:inherit;text-decoration:none'>Docker-контейнери</a> <span class='mut' data-tip='Перезапуск дозволений лише для сервісів із білого списку. Системні сервіси (ollama, ssh) — через Cockpit -> Services.'>деталі</span></h2><div class='card'>{ct}</div>"
+            + (f"<div class='top-note'>Моделей Ollama: <b>{n_models}</b> · {models_link} · <a href='/datasets'>Датасети</a></div>"))
     return page("Дашборд", body, "/")
 
 @app.post("/action/restart")
@@ -225,7 +232,7 @@ def _guard(req: Request):
 
 def _back():
     return ("<p style='margin:0 0 12px'><a href='/' style='display:inline-block;padding:8px 14px;"
-            "border:1px solid #333b4c;border-radius:9px;background:#232a37;color:#c6cdd9'>← Дашборд</a></p>")
+            "border:1px solid #333b4c;border-radius:9px;background:#232a37;color:#c6cdd9'>Дашборд</a></p>")
 
 def _ps_table(out: str) -> str:
     """Таблиця .card з виводу `ps aux ... | head -11` (перший рядок — заголовок)."""
@@ -279,13 +286,15 @@ def sys_load(req: Request):
     g = _guard(req)
     if g: return g
     try:
-        try:
-            l1, l5, l15 = os.getloadavg()
+        # load_avg() повертає tuple або None (на Windows getloadavg відсутній)
+        avg = common.load_avg()
+        if avg is None:
+            loads = "<p class='mut'>Load average недоступний на цій платформі.</p>"
+        else:
+            l1, l5, l15 = avg
             loads = (f"<div class='kv'><span>Load 1 хв</span><span>{l1:.2f}</span></div>"
                      f"<div class='kv'><span>Load 5 хв</span><span>{l5:.2f}</span></div>"
                      f"<div class='kv'><span>Load 15 хв</span><span>{l15:.2f}</span></div>")
-        except Exception as ex:
-            loads = f"<p class='mut'>Load average недоступний: {e(ex)}</p>"
         top = run_cmd(["bash", "-lc", "ps aux --sort=-%cpu | head -11"], 10)
         body = (_back() + head("Навантаження CPU", "Load average, по-ядерний % і топ-10 процесів за CPU")
                 + f"<div class='card'>{loads}</div>" + _cpu_cores_html()
@@ -299,20 +308,31 @@ def sys_mem(req: Request):
     g = _guard(req)
     if g: return g
     try:
-        mi = {}
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            k, v, *_ = line.split(); mi[k.rstrip(":")] = int(v)
-        mb = lambda k: f"{mi.get(k, 0) // 1024} МБ"
-        total = mi.get("MemTotal", 0); used = total - mi.get("MemAvailable", 0)
-        pct = round(used / total * 100) if total else 0
-        rows = (f"<div class='kv'><span>Всього</span><span>{mb('MemTotal')}</span></div>"
-                f"<div class='kv'><span>Зайнято (Total − Available)</span><span>{used // 1024} МБ</span></div>"
-                f"<div class='kv'><span>Вільно (MemFree)</span><span>{mb('MemFree')}</span></div>"
-                f"<div class='kv'><span>Буфери</span><span>{mb('Buffers')}</span></div>"
-                f"<div class='kv'><span>Кеш</span><span>{mb('Cached')}</span></div>"
-                f"<div class='kv'><span>Swap всього</span><span>{mb('SwapTotal')}</span></div>"
-                f"<div class='kv'><span>Swap вільно</span><span>{mb('SwapFree')}</span></div>"
-                f"<div class='bar g'><i style='width:{pct}%'></i></div>")
+        if common.IS_LINUX:
+            mi = {}
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                k, v, *_ = line.split(); mi[k.rstrip(":")] = int(v)
+            mb = lambda k: f"{mi.get(k, 0) // 1024} МБ"
+            total = mi.get("MemTotal", 0); used = total - mi.get("MemAvailable", 0)
+            pct = round(used / total * 100) if total else 0
+            rows = (f"<div class='kv'><span>Всього</span><span>{mb('MemTotal')}</span></div>"
+                    f"<div class='kv'><span>Зайнято (Total − Available)</span><span>{used // 1024} МБ</span></div>"
+                    f"<div class='kv'><span>Вільно (MemFree)</span><span>{mb('MemFree')}</span></div>"
+                    f"<div class='kv'><span>Буфери</span><span>{mb('Buffers')}</span></div>"
+                    f"<div class='kv'><span>Кеш</span><span>{mb('Cached')}</span></div>"
+                    f"<div class='kv'><span>Swap всього</span><span>{mb('SwapTotal')}</span></div>"
+                    f"<div class='kv'><span>Swap вільно</span><span>{mb('SwapFree')}</span></div>"
+                    f"<div class='bar g'><i style='width:{pct}%'></i></div>")
+        else:
+            # поза Linux /proc/meminfo немає — загальні цифри через mem_info (psutil)
+            total, used = mem_info()
+            if total:
+                pct = round(used / total * 100)
+                rows = (f"<div class='kv'><span>Всього</span><span>{total // 2**20} МБ</span></div>"
+                        f"<div class='kv'><span>Зайнято</span><span>{used // 2**20} МБ</span></div>"
+                        f"<div class='bar g'><i style='width:{pct}%'></i></div>")
+            else:
+                rows = "<p class='mut'>Статистика пам'яті недоступна на цій платформі.</p>"
         mem_html = f"<div class='card'>{rows}</div>"
         top = run_cmd(["bash", "-lc", "ps aux --sort=-%mem | head -11"], 10)
         body = (_back() + head("Оперативна пам'ять", "RAM, swap і топ-10 процесів за пам'яттю")
@@ -423,4 +443,9 @@ def set_lang_route(code: str = Form("")):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host=common.HOST_IP, port=8090, log_level="warning")
+    # на Windows прив'язка до конкретного LAN-IP може не вдатися (брандмауер,
+    # відсутність адреси на інтерфейсі) — слухаємо всі інтерфейси; те саме,
+    # якщо IP не налаштовано (дефолт 127.0.0.1)
+    bind_host = ("0.0.0.0" if (common.IS_WINDOWS or common.HOST_IP == "127.0.0.1")
+                 else common.HOST_IP)
+    uvicorn.run(app, host=bind_host, port=8090, log_level="warning")

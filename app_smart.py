@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+import common                       # IS_LINUX/_psutil/PLATFORM_NAME — крос-платформені прапори
 from common import DATA, audit, e, head, page, run_cmd, session_ok, set_ip
 
 router = APIRouter()
@@ -91,8 +92,41 @@ def _parse_smart(out: str):
     return d
 
 
+def _scan_psutil():
+    """Універсальний шлях (не Linux): psutil.disk_partitions + disk_usage — розділи та заповненість."""
+    disks = []
+    for p in common._psutil.disk_partitions(all=False):
+        try:
+            u = common._psutil.disk_usage(p.mountpoint)
+        except Exception:
+            continue                 # недоступний розділ (порожній CD-ROM тощо) — пропускаємо
+        disks.append({
+            "dev": (p.device or p.mountpoint).rstrip("\\/") or p.mountpoint,
+            "model": "",
+            "serial": "",
+            "size": u.total,
+            "rota": None,            # тип носія (HDD/SSD) через psutil невідомий
+            "temp": None,
+            "smart": {},
+            "smart_raw": "",
+            "mount": p.mountpoint,
+            "fstype": p.fstype or "",
+            "used": u.used,
+        })
+    return disks
+
+
 def scan_disks():
-    """Список дисків: sysfs завжди, SMART-атрибути — якщо smartctl доступний."""
+    """Список дисків: Linux — sysfs + smartctl (як зараз); інші платформи — psutil (якщо є)."""
+    if not common.IS_LINUX:
+        # Не Linux: sysfs/smartctl недоступні — універсальний шлях через psutil.
+        # Linux-гілка нижче лишається без змін (на сервері працює як працювало).
+        if common._psutil is None:
+            return []
+        try:
+            return _scan_psutil()
+        except Exception:
+            return []
     disks = []
     for b in _glob("class/block/*"):
         dev = os.path.basename(b)
@@ -265,15 +299,26 @@ def disks_page(req: Request):
         audit("smart_view")
 
     disks = scan_disks()
+    if not common.IS_LINUX and not disks:
+        # Не-Linux платформа без даних про диски: акуратний блок замість падіння/порожніх карток
+        hint = ("<p class='mut'>Можна встановити psutil (<code>pip install psutil</code>) — "
+                "тоді панель покаже розділи та заповненість дисків.</p>"
+                if common._psutil is None else "")
+        body = (head("Здоров'я дисків", "Моніторинг дисків цієї машини")
+                + f"<div class='top-note'><b>Диски недоступні на цій платформі</b> "
+                  f"({e(common.PLATFORM_NAME)}) — зчитування SMART (sysfs, smartctl) "
+                  f"працює лише на Linux."
+                + hint + "</div>")
+        return page("Диски", body, "/disks")
     snapshot()  # знімок при кожному відкритті сторінки
     hist = [r for r in _read_history() if isinstance(r, dict) and isinstance(r.get("t"), (int, float))]
 
     # --- top-note: доступ до smartctl ---
     blocked = not any(d.get("smart_raw") for d in disks)
     smart_note = ""
-    if blocked:
+    if blocked and common.IS_LINUX:  # порада про групу disk/smartctl — тільки Linux
         devs = "\n".join(f"sudo smartctl -a /dev/{d['dev']}" for d in disks) or "sudo smartctl -a /dev/sda"
-        smart_note = (f"<div class='top-note'><b>🔒 Повні SMART-дані без root недоступні</b> "
+        smart_note = (f"<div class='top-note'><b>Повні SMART-дані без root недоступні</b> "
                       f"(smartctl: Permission denied). Найкращий шлях — додати user у групу disk "
                       f"(<b>один раз</b>, після цього smartctl працює без sudo):"
                       f"<pre>sudo usermod -aG disk user</pre>"
@@ -321,8 +366,14 @@ def disks_page(req: Request):
                 f"<div class='kv'><span>Серійник</span>"
                 f"<b>{e(d['serial']) if d['serial'] else '<span class=mut>— <i data-tip=\"SATA-серійник читається лише через smartctl (потрібен root)\">немає доступу</i></span>'}</b></div>"
                 f"<div class='kv'><span>Розмір</span><b>{_fmt_size(d['size']) if d['size'] else '—'}</b></div>"
-                f"<div class='kv'><span>Тип</span><span class='mut'>{'HDD (обертовий)' if d['rota'] else 'SSD/NVMe'}</span></div>"
+                f"<div class='kv'><span>Тип</span><span class='mut'>{'HDD (обертовий)' if d['rota'] else ('SSD/NVMe' if d['rota'] is not None else 'невідомо')}</span></div>"
                 f"<div class='kv'><span>Температура</span>{_badge(d.get('temp'))}</div>")
+        if d.get("mount"):   # psutil-шлях: точка монтування, ФС і заповненість
+            rows += (f"<div class='kv'><span>Точка монтування</span><b>{e(d['mount'])}</b></div>"
+                     f"<div class='kv'><span>Файлова система</span>"
+                     f"<span class='mut'>{e(d.get('fstype') or '—')}</span></div>"
+                     f"<div class='kv'><span>Заповнення</span>"
+                     f"<b>{_fmt_size(d.get('used') or 0)} / {_fmt_size(d.get('size') or 0)}</b></div>")
         rows += _cnt_badge("Reallocated-сектори", s.get("reallocated"))
         rows += _cnt_badge("Pending-сектори", s.get("pending"))
         if s.get("wear") is not None:

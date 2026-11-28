@@ -172,9 +172,9 @@ def _maybe_alert(m, ok):
             st["sent"][mid] = now       # слот резервуємо до відправки
             save_alert_state(st)
         if ok:
-            text = f"🟢 LocalHub: «{m['name']}» знову в мережі ({m['target']})"
+            text = f"LocalHub: «{m['name']}» знову в мережі ({m['target']})"
         else:
-            text = f"🔴 LocalHub: «{m['name']}» НЕДОСТУПНИЙ ({m['target']})"
+            text = f"LocalHub: «{m['name']}» НЕДОСТУПНИЙ ({m['target']})"
         send_all(cfg, text)
         try:
             from app_notify import send_notify
@@ -354,7 +354,7 @@ def _spark_ms(recs, W=720, H=120):
   <text x='{PAD + 4}' y='{PAD + 12}' fill='#8b94a6' font-size='11'>{mx} ms</text>
   <text x='{PAD + 4}' y='{H2 - PAD - 4}' fill='#8b94a6' font-size='11'>0 ms</text>
   <text x='{W2 - PAD - 90}' y='{PAD + 12}' fill='#8b94a6' font-size='11'>
-    {t0_s} → {t1_s} · сер {avg} ms</text>
+    {t0_s} -> {t1_s} · сер {avg} ms</text>
 </svg>"""
 
 
@@ -449,11 +449,11 @@ def uptime_page(req: Request, ok: str = "", err: str = ""):
     body = head("Моніторинг", "Статус домашніх сервісів: http / tcp / docker, історія та сповіщення") + _note(ok=ok, err=err) + f"""
 <div class='row' style='margin:12px 0'>
   <form class='inline' method='post' action='/uptime/check-now'>
-    <button type='submit'>⟳ Перевірити все зараз</button></form>
+    <button type='submit'>Перевірити все зараз</button></form>
 </div>
 <h2>Монітори ({len(mons)})</h2>
 <div class='grid'>{cards}</div>
-<h2>Останні переходи up↔down</h2>
+<h2>Останні переходи up/down</h2>
 <div class='card'><table>
 <tr><th>Час</th><th>Монітор</th><th>Подія</th></tr>
 {ev_rows}
@@ -503,7 +503,7 @@ def uptime_detail(req: Request, id: int = 0):
                 f"{e(m['type'])} · {e(m['target'])} · інтервал {m['interval_sec']} с · "
                 f"аптайм 24 год: {f'{pct:.1f} %' if pct is not None else '—'}"
                 + (f" · середній час відповіді: {avg} ms" if avg is not None else "")) + f"""
-<p><a href='/uptime'>← до списку моніторів</a></p>
+<p><a href='/uptime'>до списку моніторів</a></p>
 <h2>Час відповіді (останні {len(pts)} точок)</h2>
 <div class='card'>{_spark_ms(pts)}</div>
 <h2>Події</h2>

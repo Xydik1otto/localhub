@@ -12,8 +12,44 @@ DATA = HOME / "localhub" / "data"
 DATA.mkdir(parents=True, exist_ok=True)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
-PANEL_VERSION = "0.2"
+PANEL_VERSION = "0.2.1"
 PROCESS_T0 = time.time()          # для аптайму в статус-барі
+
+# ---------- крос-платформа ----------
+import platform as _platform
+import sys as _sys
+
+IS_LINUX = _sys.platform.startswith("linux")
+IS_WINDOWS = _sys.platform == "win32"
+IS_MAC = _sys.platform == "darwin"
+PLATFORM_NAME = {"linux": "Linux", "win32": "Windows", "darwin": "macOS"}.get(
+    _sys.platform, _platform.system() or "невідома ОС")
+
+try:                                  # psutil — опційний, дає портативні метрики
+    import psutil as _psutil
+except Exception:
+    _psutil = None
+
+def mem_info():
+    """(всього, зайнято) у байтах — Linux /proc, далі psutil, далі (0, 0)."""
+    try:
+        m = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            k, v, *_ = line.split(); m[k.rstrip(":")] = int(v)
+        return m["MemTotal"] * 1024, (m["MemTotal"] - m["MemAvailable"]) * 1024
+    except OSError:
+        pass
+    if _psutil is not None:
+        vm = _psutil.virtual_memory()
+        return vm.total, vm.total - vm.available
+    return 0, 0
+
+def load_avg():
+    """(1, 5, 15) хв або None — os.getloadavg відсутній на Windows."""
+    try:
+        return os.getloadavg()
+    except (AttributeError, OSError):
+        return None
 AUTH_FILE = DATA / "auth.json"
 AUDIT_FILE = DATA / "audit.jsonl"
 SERVICES_FILE = DATA / "services.json"
@@ -128,12 +164,6 @@ def tcp_up(port, host=None):
         with socket.create_connection((host or HOST_IP, port), timeout=0.7): return True
     except OSError: return False
 
-def mem_info():
-    m = {}
-    for line in Path("/proc/meminfo").read_text().splitlines():
-        k, v, *_ = line.split(); m[k.rstrip(":")] = int(v)
-    return m["MemTotal"], m["MemTotal"] - m["MemAvailable"]
-
 def gpu_info():
     try:
         out = subprocess.check_output(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
@@ -185,8 +215,12 @@ def save_services(lst): SERVICES_FILE.write_text(json.dumps(lst, ensure_ascii=Fa
 CSS = """
 :root{--bg:#15181c;--side:#191d22;--card:#1e232a;--bord:#2e3540;--tx:#dadee4;--mut:#98a0ad;--acc:#7f9cc4;--ok:#5aa874;--bad:#d06a63;--warn:#cfa54e}
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--tx);font:15px/1.6 system-ui,'Segoe UI',sans-serif;margin:0;display:flex;-webkit-font-smoothing:antialiased}
-a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}a:visited{color:#93a7c4}
+@font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/inter-400-cyrillic.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/inter-400-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-600-cyrillic.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-600-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD}
+body{background:var(--bg);color:var(--tx);font:15px/1.6 Inter,'Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;margin:0;display:flex;-webkit-font-smoothing:antialiased}
+a{color:var(--acc);text-decoration:none}a:hover{color:#93a7c4}a:visited{color:#93a7c4}
 .side{width:210px;background:var(--side);border-right:1px solid var(--bord);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#333b4c transparent}
 .side::-webkit-scrollbar{width:6px}
 .side::-webkit-scrollbar-thumb{background:#333b4c;border-radius:3px}
@@ -207,6 +241,9 @@ a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}a:visi
 .navgroup>summary:hover{background:#1b2029;color:#c9d1e0}
 .side{width:192px}
 .side .foot{margin-top:18px;padding:8px 12px;color:var(--mut);font-size:11.5px;border-top:1px solid var(--bord)}
+.sidegrip{position:absolute;top:0;bottom:0;right:-3px;width:7px;cursor:col-resize;z-index:5}
+body.dragging{cursor:col-resize;user-select:none}
+.side{position:relative}
 main{flex:1;padding:22px 26px;max-width:1150px}
 h1{font-size:21px;margin:0 0 2px}
 h2{font-size:15.5px;margin:26px 0 4px;color:#aab3c5}
@@ -271,29 +308,31 @@ pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10
 @media(max-width:480px){.stat{min-width:100%}.grid{grid-template-columns:1fr}input,select,textarea{width:100%!important;min-width:0}.row{flex-direction:column}h1{font-size:19px}}
 """
 
-# Розділи меню: заголовок -> [(посилання, підпис, іконка), ...]
+# Розділи меню: заголовок -> [(посилання, підпис, іконка), ...] — іконки порожні:
+# вигляд без смайлів/піктограм, тільки текст (іконковий слот лишено для сумісності)
 NAV_GROUPS = [
-    ("Головне", [("/", "Дашборд", "▤"), ("/services", "Сервіси", "⧉"),
-                 ("/disks", "Диски", "▣"), ("/uptime", "Моніторинг", "◉"),
-                 ("/stats", "Статистика", "◷"), ("/console", "Консоль", "⌨")]),
-    ("ШІ-стек", [("/models", "Моделі", "✦"), ("/swap", "Swap моделей", "⇄"),
-                 ("/catalog", "Каталог", "⌗"), ("/bench", "Бенчмарки", "⚡"),
-                 ("/datasets", "Датасети", "✎"), ("/genlog", "Журнал генерацій", "❑"),
-                 ("/chat", "Чат", "💬"),
-                 ("/rag", "База знань", "❓"), ("/apigw", "API-шлюз", "🔑"),
-                 ("/usage", "Використання", "⌁")]),
-    ("Оновлення і дані", [("/install", "Встановлення", "⬇"),
-                          ("/service-updates", "Безпечні оновлення", "⟲"),
-                          ("/updates", "Оновлення", "⟳"), ("/backup", "Резервні копії", "⛁"),
-                          ("/offsite", "Оффсайт-бекапи", "☁")]),
-    ("Доступ і безпека", [("/keys", "SSH-ключі", "①"), ("/security", "Безпека", "⛨"),
-                          ("/bots", "Боти/сканери", "⚙"), ("/creds", "Паролі сервісів", "◆"),
-                          ("/audit", "Аудит", "☰"), ("/users", "Користувачі", "👥")]),
-    ("Інфраструктура", [("/proxy", "Reverse proxy", "⇉"), ("/composer", "Compose-редактор", "⌘"),
-                        ("/docker", "Docker-керування", "🐳"), ("/alerts", "Сповіщення", "◔"),
-                        ("/notify", "Хаб сповіщень", "✉")]),
-    ("Панель", [("/settings", "Налаштування", "⚙"), ("/updates/panel", "Оновлення панелі", "⬆"),
-                ("/pwa", "PWA", "◫")]),
+    ("Головне", [("/", "Дашборд", ""), ("/services", "Сервіси", ""),
+                 ("/disks", "Диски", ""), ("/uptime", "Моніторинг", ""),
+                 ("/stats", "Статистика", ""), ("/console", "Консоль", "")]),
+    ("ШІ-стек", [("/models", "Моделі", ""), ("/swap", "Swap моделей", ""),
+                 ("/catalog", "Каталог", ""), ("/bench", "Бенчмарки", ""),
+                 ("/datasets", "Датасети", ""), ("/genlog", "Журнал генерацій", ""),
+                 ("/chat", "Чат", ""),
+                 ("/rag", "База знань", ""), ("/apigw", "API-шлюз", ""),
+                 ("/usage", "Використання", "")]),
+    ("Оновлення і дані", [("/install", "Встановлення", ""),
+                          ("/service-updates", "Безпечні оновлення", ""),
+                          ("/updates", "Оновлення", ""), ("/backup", "Резервні копії", ""),
+                          ("/offsite", "Оффсайт-бекапи", "")]),
+    ("Доступ і безпека", [("/keys", "SSH-ключі", ""), ("/security", "Безпека", ""),
+                          ("/bots", "Боти/сканери", ""), ("/creds", "Паролі сервісів", ""),
+                          ("/audit", "Аудит", ""), ("/users", "Користувачі", "")]),
+    ("Інфраструктура", [("/proxy", "Reverse proxy", ""), ("/composer", "Compose-редактор", ""),
+                        ("/docker", "Docker-керування", ""), ("/alerts", "Сповіщення", ""),
+                        ("/notify", "Хаб сповіщень", "")]),
+    ("Панель", [("/settings", "Налаштування", ""), ("/bugs", "Баг-репорти", ""),
+                ("/look", "Вигляд", ""), ("/updates/panel", "Оновлення панелі", ""),
+                ("/pwa", "PWA", "")]),
 ]
 
 def _flat_nav():
@@ -315,7 +354,7 @@ _NAV_KEYS = {"/": "nav.dash", "/models": "nav.models", "/catalog": "nav.catalog"
              "/creds": "nav.creds", "/docker": "nav.docker",
              "/notify": "nav.notify", "/usage": "nav.usage", "/proxy": "nav.proxy",
              "/users": "nav.users", "/composer": "nav.composer", "/pwa": "nav.pwa",
-             "/offsite": "nav.offsite"}
+             "/offsite": "nav.offsite", "/bugs": "nav.bugs", "/look": "nav.look"}
 
 LANGS_UI = lambda lang: "".join(f"<option value='{c}'{' selected' if c == lang else ''}>{_i18n.NAMES[c]}</option>"
                    for c in _i18n.SUPPORTED)
@@ -346,7 +385,7 @@ _UPD_JS = """<script>(async function(){
   if(!r.ok)return;var s=await r.json();
   if(!s||!s.tag)return;
   var el=document.getElementById('sbupd');
-  if(el&&s.newer){el.innerHTML="<a href='/updates/panel'># "+s.tag+" · "+%(upd)s+"</a>";}
+  if(el&&s.newer){var a=document.createElement("a");a.href="/updates/panel";a.textContent="# "+s.tag+" · "+%(upd)s;el.textContent="";el.appendChild(a);}
   var lp=null;try{lp=localStorage.getItem('lh_upd_later')}catch(e){}
   if(s.newer&&(!lp||+lp<Date.now())){
    var t=document.createElement('div');t.className='toast';
@@ -382,10 +421,36 @@ def _statusbar(lang) -> str:
                "title": json.dumps(_i18n.tr("upd.title", lang), ensure_ascii=False)}
     bar = "<span class='acc-bar'></span>" if st.get("newer") else ""
     return (f"<footer class='sbar'>{bar}"
-            f"<span class='sb-l'>⚡ <b>v{e(PANEL_VERSION)}</b> · {_i18n.tr('sb.stable', lang)}"
-            f"<span class='mut'> · аптайм {_uptime_str()}</span></span>"
+            f"<span class='sb-l'><b>v{e(PANEL_VERSION)}</b> · {_i18n.tr('sb.stable', lang)}"
+            f"<span class='mut'> · {_i18n.tr('sb.uptime', lang)} {_uptime_str()}</span></span>"
             f"<span class='sb-r' id='sbupd'>{e(upd) if not tag else upd}</span></footer>"
             + _UPD_JS % js_vals)
+
+# Перетягування сайдбара за правий край (sidegrip): плавна зміна ширини через
+# requestAnimationFrame, ширина запам'ятовується у localStorage. На мобільних
+# розмір лишається системним (грип не показується).
+_DRAG_JS = """
+<script>(function(){
+ try{
+  var g=document.querySelector('.sidegrip'),s=document.getElementById('side');
+  if(!g||!s) return;
+  var w=localStorage.getItem('lh_side_w');
+  if(w){var n=parseInt(w,10); if(n>=150&&n<=380) s.style.width=n+'px';}
+  var drag=false,raf=null;
+  function mv(ev){ if(!drag||raf) return; raf=requestAnimationFrame(function(){raf=null;
+    var x=(ev.touches&&ev.touches[0]?ev.touches[0].clientX:ev.clientX);
+    // при розташуванні сайдбара праворуч (row-reverse) ширина рахується від правого краю
+    var rev=getComputedStyle(document.body).flexDirection==='row-reverse';
+    var raw=rev?(window.innerWidth-x):(x+3);
+    var n=Math.min(380,Math.max(150,raw)); s.style.width=n+'px';});}
+  function end(){ if(!drag) return; drag=false; document.body.classList.remove('dragging');
+    try{localStorage.setItem('lh_side_w',s.getBoundingClientRect().width);}catch(e){}}
+  function down(){drag=true;document.body.classList.add('dragging');}
+  g.addEventListener('mousedown',down); g.addEventListener('touchstart',down);
+  document.addEventListener('mousemove',mv); document.addEventListener('touchmove',mv);
+  document.addEventListener('mouseup',end); document.addEventListener('touchend',end);
+ }catch(e){}
+})();</script>"""
 
 def page(title, body, active="/"):
     lang = _i18n._user_lang()
@@ -397,7 +462,11 @@ def page(title, body, active="/"):
         for href, t, icon in items:
             label = _i18n.tr(_NAV_KEYS.get(href, href), lang)
             cls = "nav on" if href == active else "nav"
-            rows += f"<a class='{cls}' href='{href}'><span class='ic'>{icon}</span> {label}</a>"
+            # іконковий слот лишається в розмітці для сумісності, але без іконок він порожній
+            if icon:
+                rows += f"<a class='{cls}' href='{href}'><span class='ic'>{icon}</span> {label}</a>"
+            else:
+                rows += f"<a class='{cls}' href='{href}'>{label}</a>"
         details_attr = " open" if has_active else ""
         gkey = {"Головне": "nav.group_main", "ШІ-стек": "nav.group_ai",
                 "Оновлення і дані": "nav.group_data", "Доступ і безпека": "nav.group_access",
@@ -408,25 +477,33 @@ def page(title, body, active="/"):
     nav = "".join(nav_parts)
     switcher = (f"<form class='langform' method='post' action='/lang' style='margin-top:10px;padding:0 6px'>"
                 f"<select name='code' onchange='this.form.submit()' style='width:100%;font-size:12.5px'>{LANGS_UI(lang)}</select></form>")
-    sidebar = (f"<div class='side'><div class='logo'>LocalHub<small>{e(HOST_LABEL)}</small></div>{nav}"
+    sidebar = (f"<div class='side' id='side'><div class='sidegrip' title=''>&nbsp;</div>"
+               f"<div class='logo'>LocalHub<small>{e(HOST_LABEL)}</small></div>{nav}"
                f"{switcher}<div class='foot'>{_i18n.tr('app.lan_note', lang)}</div></div>")
-    # мобільна нижня панель: 4 головні + «Ще» → /menu
-    _tabs = [("/", "Дашборд", "▤"), ("/console", "Консоль", "⌨"),
-             ("/docker", "Docker", "🐳"), ("/datasets", "Датасети", "✎")]
+    # мобільна нижня панель: 4 головні + «Ще» (посилання на /menu)
+    _tabs = [("/", "Дашборд"), ("/console", "Консоль"),
+             ("/docker", "Docker"), ("/datasets", "Датасети")]
     tabs = ""
-    for _th, _tl, _ti in _tabs:
+    for _th, _tl in _tabs:
         _tc = "tab on" if _th == active else "tab"
-        tabs += f"<a class='{_tc}' href='{_th}'><span class='ic'>{_ti}</span>{_tl}</a>"
+        tabs += f"<a class='{_tc}' href='{_th}'>{_tl}</a>"
     tabs += (f"<a class='{'tab on' if active == '/menu' else 'tab'}' href='/menu'>"
-             f"<span class='ic'>☰</span>{_i18n.tr('nav.more', lang)}</a>")
+             f"{_i18n.tr('nav.more', lang)}</a>")
     tabbar = f"<nav class='tabs'>{tabs}</nav>"
     dir_attr = "dir='rtl'" if _i18n.is_rtl(lang) else ""
-    return HTMLResponse(f"<!doctype html><html lang='{lang}' {dir_attr}><head><meta charset='utf-8'>"
+    html = (f"<!doctype html><html lang='{lang}' {dir_attr}><head><meta charset='utf-8'>"
         f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<meta name='theme-color' content='#15181c'><link rel='manifest' href='/manifest.webmanifest'>"
         f"<link rel='apple-touch-icon' href='/pwa/icon-192.png'>"
         f"<title>{title} · LocalHub</title>"
-        f"<style>{CSS}</style></head><body>{sidebar}<main>{body}</main>{tabbar}{_statusbar(lang)}</body></html>")
+        f"<style>{CSS}</style></head><body>{sidebar}<main>{body}</main>{tabbar}{_statusbar(lang)}{_DRAG_JS}</body></html>")
+    # користувацька тема вигляду (app_look) перекриває дефолти, якщо модуль є
+    try:
+        import app_look as _look
+        html = _look.inject_look(html)
+    except Exception:
+        pass
+    return HTMLResponse(html)
 
 def head(title, sub):
     return f"<h1>{title}</h1><p class='sub'>{sub}</p>"

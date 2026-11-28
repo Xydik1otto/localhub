@@ -20,7 +20,7 @@ def menu_page(req: Request):
         for href, label, icon in items:
             rows += (f"<a class='mrow' href='{href}'>"
                      f"<span class='ic'>{icon}</span><span>{e(label)}</span>"
-                     f"<span class='arr'>→</span></a>")
+                     f"</a>")
         parts += (f"<div class='card' style='padding:8px 6px'><div class='gname'>{e(gname)}</div>{rows}</div>")
     body = (head("Усі розділи", "Повне меню панелі — великі кнопки для телефона") + parts)
     return page("Меню", body, "/menu")

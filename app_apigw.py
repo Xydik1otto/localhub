@@ -338,10 +338,10 @@ def apigw_page(req: Request, new: str = "", show: str = ""):
         k = _key_by_id(cfg, new)
         if k:
             note += _note(
-                f"<span class='ok'>✓</span> Ключ <b>{e(k.get('name') or '—')}</b> створено. "
+                f"Ключ <b>{e(k.get('name') or '—')}</b> створено. "
                 f"Повний ключ (запиши зараз — більше не покажемо):<br>"
                 f"<code style='font-size:15px;user-select:all'>{e(k['key'])}</code> "
-                f"<span class='mut'>⚠ Зберігай його в безпечному місці.</span>")
+                f"<span class='mut'>Зберігай його в безпечному місці.</span>")
     if show:
         k = _key_by_id(cfg, show)
         if k:
@@ -354,7 +354,7 @@ def apigw_page(req: Request, new: str = "", show: str = ""):
                 else "<span class='badge bad'>зупинено</span>")
     en_badge = (f"<span class='badge ok'>увімкнено</span>" if cfg.get("enabled")
                 else "<span class='badge'>вимкнено</span>")
-    toggle_btn = ("⏸ Вимкнути шлюз" if cfg.get("enabled") else "▶ Увімкнути шлюз")
+    toggle_btn = ("Вимкнути шлюз" if cfg.get("enabled") else "Увімкнути шлюз")
 
     rows = ""
     for k in cfg["keys"]:
@@ -373,13 +373,13 @@ def apigw_page(req: Request, new: str = "", show: str = ""):
             f"<td>"
             f"<form class='inline' method='post' action='/apigw/key/show' "
             f"onsubmit=\"return confirm('Показати повний ключ? Не передавай його стороннім.')\">"
-            f"<input type='hidden' name='id' value='{e(k['id'])}'><button class='gray'>👁 Ключ</button></form> "
+            f"<input type='hidden' name='id' value='{e(k['id'])}'><button class='gray'>Показати</button></form> "
             f"<form class='inline' method='post' action='/apigw/key/toggle'>"
             f"<input type='hidden' name='id' value='{e(k['id'])}'><button class='gray'>"
-            f"{'⏸' if k.get('enabled') else '▶'}</button></form> "
+            f"{'Вимкнути' if k.get('enabled') else 'Увімкнути'}</button></form> "
             f"<form class='inline' method='post' action='/apigw/key/delete' "
             f"onsubmit=\"return confirm('Видалити ключ? Клієнти з ним отримають 401.')\">"
-            f"<input type='hidden' name='id' value='{e(k['id'])}'><button class='danger'>✕</button></form>"
+            f"<input type='hidden' name='id' value='{e(k['id'])}'><button class='danger'>Видалити</button></form>"
             f"</td></tr>")
     if not rows:
         rows = "<tr><td colspan='9' class='mut'>Ключів ще немає — створи перший нижче.</td></tr>"
@@ -426,7 +426,7 @@ def apigw_page(req: Request, new: str = "", show: str = ""):
 <button class='gray'>{toggle_btn}</button>
 <span class='mut' style='margin-left:12px'>Шлюз слухає порт лише коли увімкнений; клієнти використовують Bearer-ключі.</span>
 </form></div>
-<h2>Ключі <span class='mut' data-tip='Повний ключ зберігається на сервері; у таблиці — лише префікс. Показ повного — за confirm.'>ⓘ</span></h2>
+<h2>Ключі <span class='mut' data-tip='Повний ключ зберігається на сервері; у таблиці — лише префікс. Показ повного — за confirm.'>деталі</span></h2>
 <div class='card' style='overflow-x:auto'>
 <table><tr><th>Назва</th><th>Префікс</th><th>Створено</th><th>Ліміт</th><th>Дозволені моделі</th>
 <th>Використань</th><th>Останнє</th><th>Стан</th><th>Дії</th></tr>{rows}</table></div>

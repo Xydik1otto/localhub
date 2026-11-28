@@ -297,7 +297,7 @@ except Exception:
 def _note(msg, cls="ok"):
     if not msg:
         return ""
-    return f"<div class='top-note'><span class='{cls}'>●</span> {msg}</div>"
+    return f"<div class='top-note'><span class='{cls}'>{msg}</span></div>"
 
 
 def _act(action, name, label, cls, tip, extra=""):
@@ -376,7 +376,7 @@ def swap_page(req: Request, msg: str = "", err: str = ""):
 </form>
 <p class='mut' style='font-size:12.5px;margin-bottom:4px'>Підключення з IDE / клієнтів:</p>
 <pre>Базовий URL:  http://{HOST_IP}:{PROXY_PORT}/v1
-Open WebUI:   Settings → Connections → Ollama API → http://{HOST_IP}:{PROXY_PORT}
+Open WebUI:   Settings -> Connections -> Ollama API -> http://{HOST_IP}:{PROXY_PORT}
 Continue.dev: apiBase "http://{HOST_IP}:{PROXY_PORT}/v1"</pre>
 <p class='mut' style='font-size:12px'>Перед кожним запитом проксі викликає ensure_model_loaded:
 якщо VRAM не вистачає — найменш нещодавно використані моделі (окрім pinned) вивантажуються,
@@ -423,7 +423,7 @@ Continue.dev: apiBase "http://{HOST_IP}:{PROXY_PORT}/v1"</pre>
 <button class='gray'>Симулювати завантаження</button>
 </form>
 <p class='mut' style='font-size:12px;margin:8px 0 0'>Виконує повну логіку ensure_model_loaded
-(перевірка /api/ps → вивантаження LRU → завантаження з пустим prompt, без реального запиту до LLM)
+(перевірка /api/ps -> вивантаження LRU -> завантаження з пустим prompt, без реального запиту до LLM)
 і показує, що саме зроблено. Події пишуться в журнал з причиною «simulate».</p>
 </div>"""
 
@@ -514,7 +514,7 @@ async def swap_simulate(req: Request, model: str = Form("")):
     audit("swap_simulate", model)
     ok, m, acts = ensure_model_loaded(model)
     log_event("load" if ok else "unload", model, "simulate: " + (m if ok else m))
-    detail = "<br>".join("✓ " + e(a) for a in acts) if acts else "<span class='mut'>дій не знадобилось</span>"
+    detail = "<br>".join(e(a) for a in acts) if acts else "<span class='mut'>дій не знадобилось</span>"
     cls = "ok" if ok else "err"
     note = (f"<b>Симуляція для {e(model)}:</b> <span class='{cls}'>{m}</span>"
             f"<br>{detail}")
@@ -534,5 +534,5 @@ async def swap_proxy(req: Request):
 
 
 # ---- NAV (для common.py): ----
-# NAV-рядок:  ("Swap моделей", "/swap", "⇄"),
+# NAV-рядок:  ("Swap моделей", "/swap"),
 # _NAV_KEYS:  "/swap": "nav.swap",

@@ -14,6 +14,7 @@ Ollama сам не зберігає історію запитів, тому дж
 """
 import json
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -21,7 +22,7 @@ from pathlib import Path
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from common import DATA, audit, e, head, page, run_cmd, session_ok, set_ip
+from common import DATA, IS_WINDOWS, audit, e, head, page, run_cmd, session_ok, set_ip
 
 router = APIRouter()
 GENLOG_FILE = DATA / "genlog.jsonl"
@@ -37,6 +38,11 @@ _TIMINGS_RE = re.compile(
 _MODEL_RE = re.compile(r"model=(?:\"|\x27)?([\w./:+-]+)")
 
 INTERESTING_PATHS = ("/api/chat", "/api/generate", "/api/embeddings", "/api/embed")
+
+# Підказка для платформ без journalctl (Windows, macOS без journald)
+GENLOG_HINT = ("Журнал генерацій через journalctl доступний на Linux; "
+               "на цій платформі журналювання залежить від налаштування сервісу. "
+               "Якщо ollama пише лог у файл — вкажи шлях у блоці «Джерело» нижче.")
 
 
 def _state() -> dict:
@@ -128,19 +134,32 @@ def refresh(force: bool = False) -> tuple[int, int, str]:
     """Дочитує журнал з останньої мітки часу. -> (додано, всього, повідомлення)"""
     st = _state()
     svc = st.get("service") or "ollama"
-    since = []
-    if st.get("last_ts") and not force:
-        # --since розуміє 'YYYY-MM-DD HH:MM:SS'
-        since = ["--since", st["last_ts"]]
+    text = ""
+    log_file = str(st.get("log_file") or "").strip()
+    if log_file:
+        # файл логу — універсальне джерело, працює на будь-якій платформі
+        try:
+            data = Path(log_file).expanduser().read_text(errors="replace")
+            text = data[-2_000_000:]  # хвіст до ~2 МБ — достатньо для дедуплікації
+        except OSError as ex:
+            return 0, len(_read_records()), f"файл логу недоступний: {ex}"
+    elif IS_WINDOWS or not shutil.which("journalctl"):
+        # Windows / macOS без journald: не падаємо, а показуємо підказку
+        return 0, len(_read_records()), GENLOG_HINT
     else:
-        since = ["--since", "-7days"]
-    args = ["journalctl", "-u", svc, "-o", "cat", "--no-pager"] + since
-    try:
-        r = subprocess.run(args, capture_output=True, text=True, timeout=60,
-                           errors="replace")
-        text = r.stdout or ""
-    except Exception as ex:
-        return 0, len(_read_records()), f"журнал недоступний: {ex}"
+        since = []
+        if st.get("last_ts") and not force:
+            # --since розуміє 'YYYY-MM-DD HH:MM:SS'
+            since = ["--since", st["last_ts"]]
+        else:
+            since = ["--since", "-7days"]
+        args = ["journalctl", "-u", svc, "-o", "cat", "--no-pager"] + since
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=60,
+                               errors="replace")
+            text = r.stdout or ""
+        except Exception as ex:
+            return 0, len(_read_records()), f"журнал недоступний: {ex}"
     recs = parse_journal(text)
     # оновлюємо last_ts на останній GIN-мітці у тексті
     for ln in reversed(text.splitlines()):
@@ -210,6 +229,11 @@ def genlog_page(req: Request, model: str = "", hours: int = 0, auto: int = 0,
                     for mm in models)
     auto_meta = ("<meta http-equiv='refresh' content='30'>" if auto else "")
     note = f"<div class='top-note'>{e(msg)}</div>" if msg else ""
+    # journalctl є лише на Linux — на інших платформах команду не показуємо
+    manual_hint = (f"<p class='mut'>Команда вручну: <code>journalctl -u {e(st.get('service'))} --since -24 hours</code>."
+                   f"Дані панелі: <code>data/genlog.jsonl</code> (до {RECORDS_CAP} записів, інкрементально).</p>"
+                   if not IS_WINDOWS and shutil.which("journalctl") else
+                   f"<p class='mut'>Дані панелі: <code>data/genlog.jsonl</code> (до {RECORDS_CAP} записів, інкрементально).</p>")
     body = f"""{auto_meta}{head('Журнал генерацій',
         'Ollama не тримає історію запитів — тому її витягнуто з журналу сервісу (journalctl): хто, коли, модель, токени і швидкість.')}{note}
 <div class='row'>
@@ -228,7 +252,7 @@ def genlog_page(req: Request, model: str = "", hours: int = 0, auto: int = 0,
 <option value='168'{' selected' if hours == 168 else ''}>7 днів</option>
 </select>
 <button class='gray'>Фільтрувати</button>
-<a class='gray' style='display:inline-block;padding:8px 12px;border:1px solid #3a424f;border-radius:9px;text-decoration:none' href='/genlog?auto={0 if auto else 1}'>{'⏸ Стоп авто' if auto else '⟳ Авто 30с'}</a>
+<a class='gray' style='display:inline-block;padding:8px 12px;border:1px solid #3a424f;border-radius:9px;text-decoration:none' href='/genlog?auto={0 if auto else 1}'>{'Стоп авто' if auto else 'Авто 30с'}</a>
 </form>
 <form class='inline' method='post' action='/genlog/refresh'><button>Дочитати журнал</button></form>
 <span class='mut' style='margin-left:10px'>Сервіс: <code>{e(st.get('service'))}</code></span></div>
@@ -242,8 +266,7 @@ def genlog_page(req: Request, model: str = "", hours: int = 0, auto: int = 0,
 <input name='service' value='{e(st.get('service'))}' maxlength='60' style='flex:1;min-width:180px' placeholder='імʼя systemd-сервісу (ollama)'>
 <input name='log_file' value='{e(st.get('log_file'))}' maxlength='200' style='flex:2;min-width:220px' placeholder='(опційно) шлях до файлу логу, якщо не journald'>
 <button>Зберегти</button></div></form>
-<p class='mut'>Команда вручну: <code>journalctl -u {e(st.get('service'))} --since -24 hours</code>.
-Дані панелі: <code>data/genlog.jsonl</code> (до {RECORDS_CAP} записів, інкрементально).</p></div>"""
+<p class='mut'>{manual_hint}</p></div>"""
     return page("Журнал генерацій", body, "/genlog")
 
 

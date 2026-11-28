@@ -183,14 +183,14 @@ def _chat_tab(req, presets, open_id):
         delbtn = ("<form class='inline' method='post' action='/chat/delete' "
                   "onsubmit=\"return confirm('Видалити цю розмову?')\">"
                   f"<input type='hidden' name='id' value='{e(c['id'])}'>"
-                  "<button class='danger' title='Видалити'>✕</button></form>")
+                  "<button class='danger' title='Видалити'>Видалити</button></form>")
         items += (f"<div class='convrow{on}'><a href='/chat?open={e(c['id'])}' "
                   f"title='{e(title)}'>{e(short)}</a>{delbtn}</div>")
     n_info = f"<p class='mut' style='font-size:12px'>Розмов: {len(convs)} / {HISTORY_LIMIT}</p>" if convs else ""
     empty = "<p class='mut' style='font-size:12.5px'>Поки немає розмов.</p>"
     sidebar = (f"<div class='card chatside'><a href='/chat' class='nav' style='margin-bottom:10px'>＋ Нова розмова</a>"
                f"{items or empty}{n_info}"
-               f"<p style='margin:10px 0 0'><a href='/chat?tab=presets'>Пресети →</a></p></div>")
+               f"<p style='margin:10px 0 0'><a href='/chat?tab=presets'>Пресети</a></p></div>")
 
     # --- селекти ---
     mopts = ""
@@ -333,7 +333,7 @@ async function send(){
       }
     }
   }catch(ex){
-    td.textContent += (td.textContent ? '\n' : '') + '⚠ Помилка: ' + ex.message;
+    td.textContent += (td.textContent ? '\n' : '') + 'Помилка: ' + ex.message;
   }
   if(full){
     msgs.push({role: 'assistant', content: full});
@@ -491,7 +491,7 @@ def _presets_tab(presets, edit_id):
              f"<th>Системний промпт</th><th></th></tr>{rows}</table></div>"
              if rows else "<p class='mut'>Пресетів немає — додайте перший.</p>")
     return (head("Пресети чату", "Готові профілі: системний промпт, модель і температура.")
-            + f"<p style='margin:0 0 10px'><a href='/chat'>← До чату</a></p>" + form
+            + f"<p style='margin:0 0 10px'><a href='/chat'>До чату</a></p>" + form
             + f"<h2>Список пресетів</h2>" + table)
 
 

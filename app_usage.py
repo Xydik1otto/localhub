@@ -3,7 +3,7 @@
 
 Снапшоти (daemon-thread кожні 15 хв + при відкритті сторінки з дедупом 5 хв)
 пишуться в DATA/usage_history.jsonl: {t, gpu_power_w, gpu_util, models_loaded}.
-Енергія — інтеграція power.draw по часу (трапеція) → кВт·год за 24 год / 7 днів.
+Енергія — інтеграція power.draw по часу (трапеція) -> кВт·год за 24 год / 7 днів.
 Запити — з apigw_log.jsonl, swap-події — з swap_log.jsonl.
 Токени — через record_usage(model, pt, et) з інших модулів (usage_tokens.jsonl).
 """
@@ -67,7 +67,7 @@ def _read_jsonl(path):
 
 
 def _parse_ts(v):
-    """ISO-рядок або число → epoch секунд; інакше None."""
+    """ISO-рядок або число -> epoch секунд; інакше None."""
     if isinstance(v, (int, float)):
         return float(v)
     try:
@@ -234,7 +234,7 @@ def _swap_stats(now):
 
 # ---------- енергія ----------
 def _energy(hist, now, window):
-    """Трапецієвидна інтеграція power.draw → (kwh, avg_w, n_pts).
+    """Трапецієвидна інтеграція power.draw -> (kwh, avg_w, n_pts).
 
     Проміжки між точками більші за MAX_GAP не враховуються (сервер/збір міг бути офлайн).
     """
@@ -247,7 +247,7 @@ def _energy(hist, now, window):
         dt = t1 - t0
         if dt <= 0 or dt > MAX_GAP:
             continue
-        kwh += (p0 + p1) / 2 * dt / 3.6e6  # Вт·с → кВт·год
+        kwh += (p0 + p1) / 2 * dt / 3.6e6  # Вт·с -> кВт·год
     avg_w = sum(p for _, p in pts) / len(pts) if pts else None
     return kwh, avg_w, len(pts)
 

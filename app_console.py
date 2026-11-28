@@ -2,6 +2,8 @@
 """LocalHub v2 — веб-консоль сервера: фіксований білий список безпечних
 команд (статус/логи/docker/мережа), необмеженої shell-строки НІ — лише
 параметризовані дії. Мета: не бігати за мишкою до сервера за дрібницею.
+Shell-рядки йдуть через системний шелл: bash (Linux), zsh/bash (macOS),
+PowerShell (Windows, з аналогами команд у cmd_win).
 
 Безпека:
 - виконуються ТІЛЬКИ елементи ALLOWED (кожен — готовий argv, без рядкових
@@ -10,13 +12,13 @@
 - таймаут на кожну команду, обмежений вивід;
 - кожен виклик пишеться в audit з IP і результатом.
 """
-import subprocess, threading, time
+import shutil, subprocess, threading, time
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from common import audit, e, head, page, run_cmd, session_ok, set_ip
+from common import IS_MAC, IS_WINDOWS, audit, e, head, page, run_cmd, session_ok, set_ip
 
 router = APIRouter()
 HIST_FILE = Path(__file__).resolve().parent / "data" / "console_history.jsonl"
@@ -25,7 +27,9 @@ OUT_CAP = 8000          # символи виводу на сторінку
 TIMEOUT = 20            # сек
 
 # ---------- каталог команд ----------
-# argv-шаблони; {x} — місце дозволеного аргументу з власним валідатором
+# argv-шаблони; {x} — місце дозволеного аргументу з власним валідатором.
+# Shell-команди зберігаються як рядок у "cmd" (bash-синтаксис), з опційним
+# PowerShell-аналогом у "cmd_win"; небиблиотечні argv (docker тощо) — як "argv".
 def _digits(v: str) -> bool:
     return v.isdigit() and 1 <= len(v) <= 4
 
@@ -37,17 +41,65 @@ def _svc_name(v: str) -> bool:
     import re
     return bool(re.match(r"^[a-zA-Z0-9_.@+-]{1,60}$", v))  # systemd unit
 
+def _shell_argv(cmd: str) -> list:
+    """argv для виконання shell-рядка: Windows — PowerShell (-NoProfile),
+    macOS — zsh (за відсутності — bash), Linux — bash."""
+    if IS_WINDOWS:
+        # UTF-8 у виводі PowerShell — щоб кирилиця не перетворювалась на кракозябри
+        return ["powershell", "-NoProfile", "-Command",
+                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + cmd]
+    if IS_MAC and shutil.which("zsh"):
+        return ["zsh", "-lc", cmd]
+    return ["bash", "-lc", cmd]
+
+def _spec_argv(spec: dict) -> list:
+    """Готовий argv команди для поточної ОС: для shell-рядків вибирається
+    системний шелл, для Windows діють явні аналоги (cmd_win/argv_win)."""
+    if IS_WINDOWS:
+        if spec.get("cmd_win"):
+            return _shell_argv(spec["cmd_win"])
+        if spec.get("argv_win"):
+            return list(spec["argv_win"])
+    if "cmd" in spec:
+        return _shell_argv(spec["cmd"])
+    return list(spec["argv"])
+
+# bash є на Linux/macOS; на Windows шеллом слугує PowerShell
+_HAS_SHELL = IS_WINDOWS or shutil.which("bash") is not None
+
 ALLOWED = {
     # --- огляд ---
-    "overview":    {"label": "Огляд: uptime, памʼять, диск", "argv": ["bash", "-lc",
-                    "uptime && free -h | head -2 && df -h / | tail -1"], "args": []},
-    "top-cpu":     {"label": "Топ процесів за CPU", "argv": ["bash", "-lc",
-                    "ps aux --sort=-%cpu | head -12"], "args": []},
-    "top-mem":     {"label": "Топ процесів за памʼяттю", "argv": ["bash", "-lc",
-                    "ps aux --sort=-%mem | head -12"], "args": []},
+    "overview":    {"label": "Огляд: uptime, памʼять, диск",
+                    "cmd": "uptime && free -h | head -2 && df -h / | tail -1",
+                    "cmd_win": "$os=Get-CimInstance Win32_OperatingSystem; "
+                               "$up=(Get-Date)-$os.LastBootUpTime; "
+                               "'uptime: {0} д {1} год {2} хв' -f $up.Days,$up.Hours,$up.Minutes; "
+                               "'RAM: {0:N1} ГБ зайнято з {1:N1} ГБ' -f "
+                               "(($os.TotalVisibleMemorySize-$os.FreePhysicalMemory)/1MB),"
+                               "($os.TotalVisibleMemorySize/1MB); "
+                               "Get-PSDrive -PSProvider FileSystem | ForEach-Object { "
+                               "'Диск {0}: вільно {1:N1} ГБ з {2:N1} ГБ' -f $_.Name,"
+                               "($_.Free/1GB),(($_.Used+$_.Free)/1GB) }",
+                    "args": []},
+    "top-cpu":     {"label": "Топ процесів за CPU",
+                    "cmd": "ps aux --sort=-%cpu | head -12",
+                    "cmd_win": "Get-Process | Sort-Object CPU -Descending | "
+                               "Select-Object -First 12 Name,Id,CPU | Format-Table -AutoSize",
+                    "args": []},
+    "top-mem":     {"label": "Топ процесів за памʼяттю",
+                    "cmd": "ps aux --sort=-%mem | head -12",
+                    "cmd_win": "Get-Process | Sort-Object WorkingSet64 -Descending | "
+                               "Select-Object -First 12 Name,Id,"
+                               "@{n='MemMB';e={[math]::Round($_.WorkingSet64/1MB)}} | "
+                               "Format-Table -AutoSize",
+                    "args": []},
     "gpu":         {"label": "nvidia-smi", "argv": ["nvidia-smi"], "args": []},
-    "ports":       {"label": "Прослуховувані порти", "argv": ["bash", "-lc",
-                    "ss -tlnp | head -25"], "args": []},
+    "ports":       {"label": "Прослуховувані порти",
+                    "cmd": "ss -tlnp | head -25",
+                    "cmd_win": "Get-NetTCPConnection -State Listen | "
+                               "Select-Object -First 25 LocalAddress,LocalPort,OwningProcess | "
+                               "Format-Table -AutoSize",
+                    "args": []},
     # --- docker ---
     "docker-ps":   {"label": "docker ps", "argv": ["docker", "ps",
                     "--format", "{{.Names}} | {{.Status}} | {{.Image}}"], "args": []},
@@ -70,15 +122,28 @@ ALLOWED = {
                     "args": ["x"], "validate": {"x": _svc_name},
                     "input": {"x": "імʼя юніта"}},
     # --- мережа ---
-    "ip":          {"label": "IP-адреси інтерфейсів", "argv": ["bash", "-lc",
-                    "ip -brief addr"], "args": []},
+    "ip":          {"label": "IP-адреси інтерфейсів",
+                    "cmd": "ip -brief addr",
+                    "cmd_win": "Get-NetIPAddress -AddressFamily IPv4 | "
+                               "Select-Object InterfaceAlias,IPAddress | Format-Table -AutoSize",
+                    "args": []},
     "ping-gw":     {"label": "Пінг шлюзу (3 пакети)", "argv": ["ping", "-c", "3", "-W", "2",
-                    "8.8.8.8"], "args": []},
+                    "8.8.8.8"], "argv_win": ["ping", "-n", "3", "-w", "2000", "8.8.8.8"],
+                    "args": []},
     # --- панель ---
-    "panel-log":   {"label": "Лог панелі (хвіст)", "argv": ["bash", "-lc",
-                    "tail -30 ~/localhub/panel.log"], "args": []},
-    "who":         {"label": "Хто в системі / останні входи", "argv": ["bash", "-lc",
-                    "who -a | head -10 && last -8 -w"], "args": []},
+    "panel-log":   {"label": "Лог панелі (хвіст)",
+                    "cmd": "tail -30 ~/localhub/panel.log",
+                    "cmd_win": "if (Test-Path (Join-Path $HOME 'localhub/panel.log')) "
+                               "{ Get-Content (Join-Path $HOME 'localhub/panel.log') -Tail 30 } "
+                               "else { 'лог панелі не знайдено' }",
+                    "args": []},
+    "who":         {"label": "Хто в системі / останні входи",
+                    "cmd": "who -a | head -10 && last -8 -w",
+                    "cmd_win": "$q = quser 2>&1; "
+                               "if ($LASTEXITCODE -eq 0) { $q } else { "
+                               "'(quser недоступний) активний користувач: ' + "
+                               "(Get-CimInstance Win32_ComputerSystem).UserName }",
+                    "args": []},
 }
 
 _cat_keys = list(ALLOWED)
@@ -86,8 +151,10 @@ _cat_keys = list(ALLOWED)
 
 def _run(key: str, argv: list) -> tuple[bool, str]:
     try:
+        # на Windows PowerShell віддає UTF-8 (див. _shell_argv) — декодуємо ним же
         out = subprocess.run(argv, capture_output=True, text=True,
-                             timeout=TIMEOUT, errors="replace")
+                             timeout=TIMEOUT, errors="replace",
+                             encoding="utf-8" if IS_WINDOWS else None)
         text = ((out.stdout or "") + (out.stderr or "")).strip()
         return out.returncode == 0, text[:OUT_CAP] or "(порожній вивід)"
     except subprocess.TimeoutExpired:
@@ -127,7 +194,7 @@ def console_page(req: Request, key: str = "", x: str = "", note: str = ""):
         if spec is None:
             audit("console_reject", f"невідома команда {key[:40]}")
             return RedirectResponse("/console?note=bad", 303)
-        argv = list(spec["argv"])
+        argv = _spec_argv(spec)
         missing = ""
         for a in spec["args"]:
             val = (x or "").strip()
@@ -145,7 +212,7 @@ def console_page(req: Request, key: str = "", x: str = "", note: str = ""):
         cls = "ok" if ok else "err"
         result = (f"<h2>Результат</h2><div class='card'>"
                   f"<div style='margin-bottom:6px'><span class='badge {cls}'>"
-                  f"{'✓ успішно' if ok else '✗ помилка'}</span> "
+                  f"{'успішно' if ok else 'помилка'}</span> "
                   f"<code>{e(' '.join(argv))}</code></div>"
                   f"<pre style='max-height:420px;overflow:auto'>{e(out)}</pre></div>")
     hist = ""
@@ -175,10 +242,14 @@ def console_page(req: Request, key: str = "", x: str = "", note: str = ""):
             arg_btn = (f"<form class='inline' method='get' action='/console'>"
                        f"<input type='hidden' name='key' value='{k}'>"
                        f"<button class='gray' style='padding:5px 10px'>Виконати</button></form>")
-        tip = " ⚠️" if s.get("danger") else ""
+        tip = " (обережно)" if s.get("danger") else ""
         cards += (f"<div class='card stat' style='min-width:270px'><b>{e(s['label'])}{tip}</b>"
                   f"<div style='margin-top:8px'>{arg_btn}</div></div>")
-    note_html = {"bad": "<div class='top-note'><span class='err'>✗</span> Такої команди немає.</div>"}.get(note, "")
+    note_html = {"bad": "<div class='top-note'>Такої команди немає.</div>"}.get(note, "")
+    if not _HAS_SHELL:
+        # немає ані bash (Linux/macOS), ані Windows — попереджаємо одразу
+        note_html += ("<div class='top-note'>Швидкі команди потребують bash (Linux/macOS) "
+                      "або PowerShell (Windows).</div>")
     body = f"""
 {head('Консоль сервера', 'Безпечні команди з білого списку — щоб не переключати мишку. Кожен виклик пишеться в аудит.')}
 {note_html}

@@ -139,17 +139,17 @@ def models_page(req: Request, ok: str = "", err: str = ""):
 
     note = ""
     if ok == "gguf":
-        note = "<div class='top-note'><span class='ok'>✓</span> GGUF-модель успішно імпортовано в Ollama.</div>"
+        note = "<div class='top-note'>GGUF-модель успішно імпортовано в Ollama.</div>"
     elif err == "gguf":
-        note = ("<div class='top-note'><span class='err'>✗</span> Імпорт GGUF не вдався — деталі в аудиті. "
+        note = ("<div class='top-note'>Імпорт GGUF не вдався — деталі в аудиті. "
                 ".gguf-файл залишено в DATA/gguf: можна повторити спробу або взяти інше імʼя.</div>")
     elif err == "gguf_name":
-        note = ("<div class='top-note'><span class='err'>✗</span> Імпорт GGUF: потрібне коректне імʼя моделі "
+        note = ("<div class='top-note'>Імпорт GGUF: потрібне коректне імʼя моделі "
                 "(літери, цифри, _ . -) та файл із розширенням .gguf.</div>")
     elif err == "gguf_size":
-        note = "<div class='top-note'><span class='err'>✗</span> GGUF-файл більший за 40 ГБ — видалено.</div>"
+        note = "<div class='top-note'>GGUF-файл більший за 40 ГБ — видалено.</div>"
     elif err == "gguf_file":
-        note = "<div class='top-note'><span class='err'>✗</span> Такого .gguf файлу немає в DATA/gguf.</div>"
+        note = "<div class='top-note'>Такого .gguf файлу немає в DATA/gguf.</div>"
 
     loaded = ""
     for m in ps.get("models", []):
@@ -246,7 +246,7 @@ def models_page(req: Request, ok: str = "", err: str = ""):
 <br><br><button>Створити модель</button>
 <p class='mut' style='font-size:12px'>Обрані пари прикладів вшиваються в Modelfile (MESSAGE USER/ASSISTANT) разом із PARAMETER temperature.</p>
 </form></div>
-<h2>⬆ Імпорт GGUF файлу</h2>
+<h2>Імпорт GGUF файлу</h2>
 <div class='card'>
 <form method='post' action='/models/import-gguf' enctype='multipart/form-data'>
 <div class='row'>
@@ -258,7 +258,7 @@ def models_page(req: Request, ok: str = "", err: str = ""):
        data-tip='Template: chatml для qwen, llama3 для llama — або залиш порожнім (Ollama спробує взяти шаблон із метаданих GGUF)'>
 </div>
 <br><textarea name='system' rows='2' placeholder='System prompt (необовʼязково), напр.: Ти — стислий помічник, відповідай українською.'></textarea>
-<br><br><button>⬆ Імпорт GGUF файлу</button>
+<br><br><button>Імпорт GGUF файлу</button>
 <p class='mut' style='font-size:12px'>Файловий CDN huggingface.co заблокований на сервері, тому модель не можна pullʼнути звідси напряму.
 Завантаж .gguf на своєму ПК з huggingface.co (там CDN доступний) і передай файлом по LAN.
 Імпорт 5ГБ файлу займає ~1-2 хв по LAN + ~2 хв на імпорт в Ollama.</p>
@@ -395,7 +395,7 @@ def datasets_view(req: Request, f: str = ""):
     body = f"""
 {head(v_title, v_sub)}
 <div class='card'>{prev}</div>
-<p><a href='/datasets'>← До списку датасетів</a></p>"""
+<p><a href='/datasets'>До списку датасетів</a></p>"""
     return page("Перегляд датасету", body, active="/datasets")
 
 
@@ -703,7 +703,7 @@ def _detail_body(name, note=""):
             + _pre_block("Families", ", ".join(show.get("families") or []) or "", 500)
             + _pre_block("Modelfile", show.get("modelfile"), 6000)
             + test_form
-            + "<p><a href='/models'>← До списку моделей</a></p>")
+            + "<p><a href='/models'>До списку моделей</a></p>")
 
 
 @router.get("/models/detail", response_class=HTMLResponse)

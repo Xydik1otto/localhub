@@ -8,6 +8,7 @@ from urllib.request import urlopen
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+import common                       # IS_LINUX/PLATFORM_NAME — платформений гейт розділу безпеки
 from common import (AUDIT_FILE, DATA, HOST_IP, KEYS_FILE, KEY_RE, LAN_RE, SSH_PORT,
                     audit, check_pw, e, get_services, head, load_auth, page,
                     run_cmd, save_auth, save_services, session_ok, set_ip,
@@ -20,9 +21,23 @@ IP_RE = re.compile(r"\b(\d+\.\d+\.\d+\.\d+)\b")
 KNOWN_PORTS = {22, 11434, 53, 139, 445, 631}
 
 
+# ---------- платформений гейт: розвідка безпеки працює лише на Linux ----------
+def _plat_ok() -> bool:
+    """journalctl/ss/ufw/fail2ban є тільки на Linux — на інших ОС розділ «Безпека» не працює."""
+    return common.IS_LINUX
+
+
+def _plat_note() -> str:
+    """Акуратний блок «недоступно» замість порожніх таблиць/помилок на не-Linux платформах."""
+    return (f"<div class='top-note'><b>Недоступно на цій платформі</b> ({e(common.PLATFORM_NAME)}) — "
+            "моніторинг безпеки використовує journalctl, ss, ufw і fail2ban, які є лише на Linux.</div>")
+
+
 # ---------- SSH security summary (використовується також дашбордом) ----------
 def ssh_summary() -> dict:
     """Статистика SSH за 24 години: failed/ok, бани fail2ban, зовнішні IP."""
+    if not _plat_ok():   # не Linux: journalctl відсутній — нулі, щоб дашборд/алерти не падали
+        return {"failed": 0, "ok": 0, "bans": 0, "ips": {}}
     out = run_cmd(["journalctl", "-u", "ssh", "-u", "sshd", "--since", "-24 hours",
                    "--no-pager", "-o", "short"], timeout=20)
     failed = ok = 0
@@ -65,6 +80,10 @@ def security(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # не Linux: акуратне повідомлення замість порожніх таблиць
+        body = (head("Безпека", "Статистика SSH-атак, активні сесії та стан захисту за 24 години")
+                + _plat_note())
+        return page("Безпека", body, "/security")
     s = ssh_summary()
 
     failed_cls = "ok" if s["failed"] == 0 else "warn"
@@ -89,7 +108,7 @@ def security(req: Request):
     if not ip_rows:
         ip_rows = "<tr><td colspan='3' class='mut'>Зовнішніх спроб не зафіксовано</td></tr>"
     ip_table = (f"<h2>Зовнішні IP зі спробами підбору <span class='badge'>топ-8</span> "
-                f"<a href='/security/detail/failed' style='font-size:12.5px'>→ розгорнуто</a></h2>"
+                f"<a href='/security/detail/failed' style='font-size:12.5px'>розгорнуто</a></h2>"
                 f"<div class='card'><table><tr><th>IP</th><th>Спроб</th><th>Рівень</th></tr>"
                 f"{ip_rows}</table></div>")
 
@@ -111,12 +130,12 @@ def security(req: Request):
                          f"<td><span class='badge ok'>LAN</span></td></tr>")
         else:
             ses_rows += (f"<tr><td><code>{e(ip)}</code></td>"
-                         f"<td><span class='badge bad'>ЗОВНІШНІЙ ⚠</span></td></tr>")
+                         f"<td><span class='badge bad'>ЗОВНІШНІЙ</span></td></tr>")
     if not ses_rows:
         ses_rows = "<tr><td colspan='2' class='mut'>Активних сесій немає</td></tr>"
     ses = (f"<h2 data-tip='Живі TCP-з\'єднання з портом SSH ({SSH_PORT}) right now'>"
            f"Активні SSH-сесії зараз "
-           f"<a href='/security/detail/success' style='font-size:12.5px'>→ історія входів</a></h2>"
+           f"<a href='/security/detail/success' style='font-size:12.5px'>історія входів</a></h2>"
            f"<div class='card'><table><tr><th>IP клієнта</th><th>Тип</th></tr>"
            f"{ses_rows}</table></div>")
 
@@ -139,7 +158,7 @@ def security(req: Request):
     else:
         ports_html = "<p class='ok'>Незнайомих портів не знайдено.</p>"
     ports_block = (f"<h2 data-tip='ss -tln мінус відомі порти сервісів та системні (22, 11434, 53, 139, 445, 631)'>"
-                   f"Прослуховувані порти <a href='/security/detail/ports' style='font-size:12.5px'>→ детально</a></h2>"
+                   f"Прослуховувані порти <a href='/security/detail/ports' style='font-size:12.5px'>детально</a></h2>"
                    f"<div class='card'>{ports_html}</div>")
 
     statics = "<div class='card'>" + "".join([
@@ -151,8 +170,8 @@ def security(req: Request):
 
     body = (head("Безпека", "Статистика SSH-атак, активні сесії та стан захисту за 24 години")
             + stats + ip_table + ses + ports_block
-            + f"<h2>Захист <a href='/security/detail/protect' style='font-size:12.5px'>→ методи захисту</a></h2>" + statics
-            + "<div class='top-note'>⚠ При підозрілій активності: подивіться "
+            + f"<h2>Захист <a href='/security/detail/protect' style='font-size:12.5px'>методи захисту</a></h2>" + statics
+            + "<div class='top-note'>При підозрілій активності: подивіться "
               "<code>fail2ban-client status sshd</code>, заблокуйте адреси через "
               "<code>sudo ufw deny from &lt;IP&gt;</code>, змініть порт SSH або "
               "тимчасово вимкніть доступ ззовні.</div>")
@@ -187,11 +206,11 @@ def services(req: Request):
                  f"<td><form class='inline' method='post' action='/services/toggle'>"
                  f"<input type='hidden' name='idx' value='{i}'>"
                  f"<button class='gray' data-tip=\"{'Вимкнути у списку і моніторингу' if enabled else 'Знову перевіряти і показувати'}\">"
-                 f"{'⏸' if enabled else '▶'}</button></form> "
+                 f"{'Вимкнути' if enabled else 'Увімкнути'}</button></form> "
                  f"<form class='inline' method='post' action='/services/delete'>"
                  f"<input type='hidden' name='idx' value='{i}'>"
                  f"<button class='danger' data-tip='Видалити сервіс зі списку' "
-                 f"onclick=\"return confirm('Видалити цей сервіс зі списку?')\">✕</button>"
+                 f"onclick=\"return confirm('Видалити цей сервіс зі списку?')\">Видалити</button>"
                  f"</form></td></tr>")
     if not rows:
         rows = "<tr><td colspan='5' class='mut'>Список порожній</td></tr>"
@@ -288,7 +307,7 @@ def keys(req: Request):
                  f"<input type='hidden' name='idx' value='{i}'>"
                  f"<button class='danger' data-tip='Видалення ключа з authorized_keys' "
                  f"onclick=\"return confirm('Видалити ключ? Якщо це останній ключ — ви втратите доступ до сервера по SSH!')\">"
-                 f"✕ Видалити</button></form></td></tr>")
+                 f"Видалити</button></form></td></tr>")
     if not rows:
         rows = "<tr><td colspan='4' class='mut'>Ключів немає</td></tr>"
     form = f"""
@@ -443,13 +462,13 @@ def settings(req: Request):
 <input type='number' name='lockout_minutes' min='5' max='120' value='{ls_min}' required
        data-tip='На скільки хвилин блокується вхід (5–120)' style='width:140px'>
 </div><br><button>Зберегти</button>
-<span class='mut' style='font-size:12px'> Зараз: {fl} невдалих → {ls_min} хв блокування.</span></form></div>"""
+<span class='mut' style='font-size:12px'> Зараз: {fl} невдалих -> {ls_min} хв блокування.</span></form></div>"""
 
     info = "<div class='card'>" + "".join([
         f"<div class='kv'><span data-tip='Адреса, з якої ви зараз зайшли'>Ваш IP</span><span>{e(ip)}</span></div>",
         "<div class='kv'><span>Тривалість сесії</span><span class='mut'>12 годин</span></div>",
         f"<div class='kv'><span data-tip='Після цієї кількості невдалих спроб вхід блокується'>Блокування входу</span>"
-        f"<span class='mut'>{fl} невдалих → {ls_min} хв</span></div>",
+        f"<span class='mut'>{fl} невдалих -> {ls_min} хв</span></div>",
     ]) + "</div>"
     body = (head("Налаштування", "Пароль, 2FA, мережа та блокування входу")
             + banner + "<h2>Зміна пароля</h2>" + form
@@ -544,6 +563,11 @@ def detail_failed(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # не Linux: вкладка недоступна, кнопки бану не показуємо
+        body = (head("Невдалі входи",
+                     "Події sshd за 24 години: Failed password / Invalid user / розірвані з'єднання")
+                + _plat_note() + "<p><a href='/security'>Назад до «Безпека»</a></p>")
+        return page("Невдалі входи", body, "/security")
     q = req.url.query
     note = ""
     if "banned=" in q:
@@ -597,7 +621,7 @@ def detail_failed(req: Request):
             + f"<h2>Останні 150 подій</h2><div class='card'><table>"
               f"<tr><th>Час</th><th>IP</th><th>Порт</th><th>Подія</th><th>Користувач</th>"
               f"<th>Пароль</th><th></th></tr>{rows}</table></div>"
-            + "<p><a href='/security'>← Назад до «Безпека»</a></p>")
+            + "<p><a href='/security'>Назад до «Безпека»</a></p>")
     return page("Невдалі входи", body, "/security")
 
 
@@ -606,6 +630,9 @@ def security_ban(req: Request, ip: str = Form("")):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # ufw є лише на Linux
+        audit("ip_ban_reject", f"{ip[:40]}: платформа не Linux")
+        return RedirectResponse("/security/detail/failed", 303)
     ip = ip.strip()
     if not _IP_ONLY_RE.match(ip):
         audit("ip_ban_reject", ip[:40])
@@ -623,6 +650,10 @@ def detail_bans(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # не Linux: вкладка недоступна
+        body = (head("Бани fail2ban", "Поточні заблоковані IP у jail sshd та розбан")
+                + _plat_note() + "<p><a href='/security'>Назад до «Безпека»</a></p>")
+        return page("Бани fail2ban", body, "/security")
     q = req.url.query
     note = ""
     if "unbanned=" in q:
@@ -683,7 +714,7 @@ def detail_bans(req: Request):
             + note
             + f"<div class='card'><table><tr><th>IP</th><th>Час бану</th><th>Jail</th><th></th></tr>"
               f"{rows}</table></div>"
-            + "<p><a href='/security'>← Назад до «Безпека»</a></p>")
+            + "<p><a href='/security'>Назад до «Безпека»</a></p>")
     return page("Бани fail2ban", body, "/security")
 
 
@@ -692,6 +723,9 @@ def security_unban(req: Request, ip: str = Form(""), jail: str = Form("sshd")):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # fail2ban-client є лише на Linux
+        audit("ip_unban_reject", f"{ip[:40]}: платформа не Linux")
+        return RedirectResponse("/security/detail/bans", 303)
     ip = ip.strip()
     jail = jail.strip() if re.match(r"^[\w.-]+$", jail.strip()) else "sshd"
     if not _IP_ONLY_RE.match(ip):
@@ -710,11 +744,15 @@ def detail_success(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # не Linux: вкладка недоступна
+        body = (head("Успішні входи", "Accepted-події sshd за 24 години: хто, звідки і яким методом")
+                + _plat_note() + "<p><a href='/security'>Назад до «Безпека»</a></p>")
+        return page("Успішні входи", body, "/security")
     events = [ev for ev in _ssh_events() if ev["kind"] == "Accepted"][-150:][::-1]
     rows = ""
     for ev in events:
         badge = ("<span class='badge ok'>LAN</span>" if LAN_RE.match(ev["ip"])
-                 else "<span class='badge bad'>ЗОВНІШНІЙ ⚠</span>")
+                 else "<span class='badge bad'>ЗОВНІШНІЙ</span>")
         rows += (f"<tr><td class='mut'>{e(ev['t'])}</td><td><b>{e(ev['user'])}</b></td>"
                  f"<td><code>{e(ev['ip'])}</code></td><td>{e(ev['method'])}</td>"
                  f"<td>{badge}</td></tr>")
@@ -723,7 +761,7 @@ def detail_success(req: Request):
     body = (head("Успішні входи", "Accepted-події sshd за 24 години: хто, звідки і яким методом")
             + f"<div class='card'><table><tr><th>Час</th><th>Користувач</th><th>IP</th>"
               f"<th>Метод</th><th>Джерело</th></tr>{rows}</table></div>"
-            + "<p><a href='/security'>← Назад до «Безпека»</a></p>")
+            + "<p><a href='/security'>Назад до «Безпека»</a></p>")
     return page("Успішні входи", body, "/security")
 
 
@@ -732,6 +770,10 @@ def detail_ports(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # ss/nc — Linux-інструменти
+        body = (head("Прослуховувані порти", "ss -tlnp: адреса, процес, відомий сервіс, активні з'єднання")
+                + _plat_note() + "<p><a href='/security'>Назад до «Безпека»</a></p>")
+        return page("Порти", body, "/security")
     q = req.url.query
     port_f = None
     mp = re.search(r"(?:^|&)port=(\d+)", q)
@@ -797,7 +839,7 @@ def detail_ports(req: Request):
             + f"<div class='card'><table><tr><th>Порт</th><th>Адреса</th><th>Процес</th>"
               f"<th>Сервіс</th><th>З'єднань зараз</th><th></th></tr>{rows}</table></div>"
             + "<p class='mut'>ss без sudo показує процеси лише власних з'єднань — «—» означає системний процес.</p>"
-              "<p><a href='/security'>← Назад до «Безпека»</a></p>")
+              "<p><a href='/security'>Назад до «Безпека»</a></p>")
     return page("Порти", body, "/security")
 
 
@@ -806,6 +848,9 @@ def security_portscan(req: Request, port: int = Form(0)):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # nc — Linux-інструмент
+        audit("portscan_reject", f"{port}: платформа не Linux")
+        return RedirectResponse("/security/detail/ports", 303)
     if not (1 <= port <= 65535):
         audit("portscan_reject", str(port))
         return RedirectResponse("/security/detail/ports", 303)
@@ -903,6 +948,10 @@ def detail_protect(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not _plat_ok():   # systemctl/ufw/sshd_config — Linux-специфіка
+        body = (head("Методи захисту", "Поточний стан захисту сервера та чекліст додаткових заходів")
+                + _plat_note() + "<p><a href='/security'>Назад до «Безпека»</a></p>")
+        return page("Методи захисту", body, "/security")
     note = ""
     if "ok=1" in req.url.query:
         note = "<div class='top-note ok'>Стан збережено.</div>"
@@ -951,7 +1000,7 @@ def detail_protect(req: Request):
                  f"<td><form class='inline' method='post' action='/security/protect/toggle'>"
                  f"<input type='hidden' name='item' value='{item}'>"
                  f"<input type='hidden' name='state' value='applied'>"
-                 f"<button class='gray' data-tip='Позначити: я застосував це вручну'>Застосовано ✓</button></form> "
+                 f"<button class='gray' data-tip='Позначити: я застосував це вручну'>Застосовано</button></form> "
                  f"<form class='inline' method='post' action='/security/protect/toggle'>"
                  f"<input type='hidden' name='item' value='{item}'>"
                  f"<input type='hidden' name='state' value='skipped'>"
@@ -965,7 +1014,7 @@ def detail_protect(req: Request):
             + "<h2>Рекомендовані додаткові заходи</h2>"
               f"<div class='card'><table><tr><th>Захід</th><th>Стан</th><th>Відмітка</th><th></th></tr>"
               f"{rows}</table></div>"
-            + "<p><a href='/security'>← Назад до «Безпека»</a></p>")
+            + "<p><a href='/security'>Назад до «Безпека»</a></p>")
     return page("Методи захисту", body, "/security")
 
 
@@ -1091,7 +1140,7 @@ try {{
               "<input name='code' placeholder='6-значний код' maxlength='6' "
               "pattern='\\d{6}' inputmode='numeric' required style='width:160px'> "
               "<button>Підтвердити</button></form></div>"
-            + "<p><a href='/settings'>← Назад до «Налаштування»</a></p>")
+            + "<p><a href='/settings'>Назад до «Налаштування»</a></p>")
     return page("Увімкнення 2FA", body, "/settings")
 
 

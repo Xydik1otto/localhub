@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LocalHub v2 — резервні копії: tar.gz ~/localhub/data на диск даних, restore, cron."""
-import json, re, shutil, subprocess, tarfile, tempfile
+import json, os, re, shutil, subprocess, tarfile, tempfile
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -8,7 +8,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from common import DATA, HOME, audit, e, fmt_size, head, page, session_ok, set_ip
+from common import (DATA, HOME, IS_LINUX, IS_WINDOWS, audit, e, fmt_size, head,
+                    page, session_ok, set_ip)
 
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
@@ -33,10 +34,27 @@ DEFAULT_SCHEDULE = "daily"
 DEFAULT_KEEP = 14
 DEFAULT_DEST = "/media/user/DATA_HUB/localhub_backups"
 DEST_RE = re.compile(r"^[/\w .-]+$")
+# Windows-шляхи виду C:\backups або D:/localhub_backups — приймаються лише не на Linux
+WIN_DEST_RE = re.compile(r"^[A-Za-z]:[\\/][\w .\\/-]{0,200}$")
+
+
+def _dest_ok(dest: str) -> bool:
+    """Шлях призначення: unix-правило скрізь, Windows-диски (літера + двокрапка) — тільки не на Linux."""
+    return bool(DEST_RE.match(dest)) or (not IS_LINUX and bool(WIN_DEST_RE.match(dest)))
+
+
+def _tar_bin():
+    """Який tar використовувати: на Windows — лише вбудований tar.exe із System32
+    (bsdtar розуміє літери дисків; GNU/MSYS tar з PATH трактує 'C:шлях' як host:path),
+    на Linux/macOS — tar із PATH. None -> фолбек make_archive."""
+    if IS_WINDOWS:
+        sys_tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
+        return str(sys_tar) if sys_tar.is_file() else None
+    return shutil.which("tar")
 
 WORKER_SRC = r'''#!/usr/bin/env python3
 """LocalHub — автономний бекап-воркер (cron): tar data/ + чистка за keep днів."""
-import json, re, subprocess, time
+import json, os, re, shutil, subprocess, time
 from datetime import datetime
 from pathlib import Path
 
@@ -79,19 +97,40 @@ def backup_dir(dest):
         return fallback
 
 
+def _tar_bin():
+    """tar: на Windows — лише вбудований tar.exe із System32 (bsdtar), інакше з PATH."""
+    if os.name == "nt":
+        p = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
+        return str(p) if p.is_file() else None
+    return shutil.which("tar")
+
+
 def main():
     keep, dest = load_settings()
     d = backup_dir(dest)
     name = "localhub-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".tar.gz"
     out = d / name
-    r = subprocess.run(["tar", "-czf", str(out), "-C", str(HOME), "localhub/data"],
-                       capture_output=True, text=True, timeout=900)
-    if r.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+    ok, err = False, ""
+    tar = _tar_bin()
+    if tar:
+        r = subprocess.run([tar, "-czf", str(out), "-C", str(HOME), "localhub/data"],
+                           capture_output=True, text=True, timeout=900)
+        ok = r.returncode == 0 and out.is_file() and out.stat().st_size > 0
+        err = (r.stderr or "").strip()[:300]
+    else:
+        # tar відсутній (напр., Windows без tar.exe) — фолбек make_archive (gztar = tar.gz)
+        try:
+            shutil.make_archive(str(out)[:-7], "gztar",
+                                root_dir=str(HOME), base_dir="localhub/data")
+            ok = out.is_file() and out.stat().st_size > 0
+        except Exception as ex:
+            err = str(ex)[:300]
+    if not ok:
         try:
             out.unlink(missing_ok=True)
         except OSError:
             pass
-        print("backup_worker: tar failed:", (r.stderr or "").strip()[:300])
+        print("backup_worker: tar failed:", err or "unknown error")
         return
     print("backup_worker: ok ->", out)
     cutoff = time.time() - keep * 86400
@@ -124,38 +163,55 @@ def _ensure_worker():
         pass
 
 
-_ensure_worker()
+if IS_LINUX:          # backup_worker.py потрібен лише для cron на Linux-сервері
+    _ensure_worker()
 
 
 # ---------- helpers ----------
 def _backup_dir() -> Path:
-    """Диск даних, якщо доступний для запису, інакше ~/localhub_backups/."""
-    try:
-        PRIMARY.mkdir(parents=True, exist_ok=True)
-        probe = PRIMARY / ".lh_write_test"
-        probe.write_text("ok")
-        probe.unlink()
-        return PRIMARY
-    except OSError:
-        FALLBACK.mkdir(parents=True, exist_ok=True)
-        return FALLBACK
+    """Диск даних (Linux), якщо доступний для запису, інакше ~/localhub_backups/."""
+    if IS_LINUX:
+        try:
+            PRIMARY.mkdir(parents=True, exist_ok=True)
+            probe = PRIMARY / ".lh_write_test"
+            probe.write_text("ok")
+            probe.unlink()
+            return PRIMARY
+        except OSError:
+            pass
+    FALLBACK.mkdir(parents=True, exist_ok=True)
+    return FALLBACK
 
 
 def _make_backup():
     d = _backup_dir()
     name = "localhub-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".tar.gz"
     dest = d / name
+    ok, err = False, ""
     try:
-        r = subprocess.run(["tar", "-czf", str(dest), "-C", str(HOME), "localhub/data"],
-                           capture_output=True, text=True, timeout=900)
+        tar = _tar_bin()
+        if tar:
+            # tar є (Linux завжди, Windows 10+ має tar.exe у System32)
+            r = subprocess.run([tar, "-czf", str(dest), "-C", str(HOME), "localhub/data"],
+                               capture_output=True, text=True, timeout=900)
+            ok = r.returncode == 0 and dest.is_file() and dest.stat().st_size > 0
+            err = ((r.stderr or "").strip() or "tar failed")[:120]
+        elif IS_WINDOWS:
+            # фолбек без tar: make_archive з форматом gztar (це той самий tar.gz)
+            shutil.make_archive(str(dest)[:-7], "gztar",
+                                root_dir=HOME, base_dir="localhub/data")
+            ok = dest.is_file() and dest.stat().st_size > 0
+            err = "make_archive failed"
+        else:
+            err = "tar не знайдено"
     except Exception as ex:
-        return False, str(ex)[:120]
-    if r.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+        ok, err = False, str(ex)[:120]
+    if not ok:
         try:
             dest.unlink(missing_ok=True)
         except OSError:
             pass
-        return False, ((r.stderr or "").strip() or "tar failed")[:120]
+        return False, err
     return True, name
 
 
@@ -201,7 +257,7 @@ def _load_settings() -> dict:
     if not isinstance(keep, int) or isinstance(keep, bool) or not 5 <= keep <= 90:
         keep = DEFAULT_KEEP
     dest = s.get("dest", DEFAULT_DEST)
-    if not isinstance(dest, str) or not DEST_RE.match(dest):
+    if not isinstance(dest, str) or not _dest_ok(dest):
         dest = DEFAULT_DEST
     return {"enabled": bool(s.get("enabled", False)), "schedule": schedule,
             "keep": keep, "dest": dest}
@@ -297,7 +353,7 @@ def backup_page(req: Request):
     if not rows:
         rows = "<tr><td colspan='4' class='mut'>Бекапів ще немає — створіть перший.</td></tr>"
 
-    cron_on = cron_enabled()
+    cron_on = cron_enabled() if IS_LINUX else False
     cron_expr = SCHEDULES[s["schedule"]][0]
     cron_state = (f"<span class='badge ok'>увімкнено ({e(sched_desc.lower())}, "
                   f"cron: <code>{e(cron_expr)}</code>)</span>" if cron_on
@@ -313,11 +369,18 @@ def backup_page(req: Request):
             + "<h2>Створити бекап зараз</h2><div class='card'>"
               "<form method='post' action='/backup/create'><button>Створити бекап зараз</button> "
               "<span class='mut'>архівує ~/localhub/data/ (моделі-датасети, сервіси, каталог, налаштування)</span></form></div>"
-            + f"<h2>Автоматизація (cron)</h2><div class='card'>"
-              f"<div class='kv'><span>Автобекап: {e(sched_desc)} (backup_worker.py + чистка старше {s['keep']} днів)</span>"
-              f"{cron_state}</div><br>"
-              f"<form method='post' action='/backup/cron'>"
-              f"<input type='hidden' name='enabled' value='{'off' if cron_on else 'on'}'>{cron_btn}</form></div>"
+            + (f"<h2>Автоматизація (cron)</h2><div class='card'>"
+               f"<div class='kv'><span>Автобекап: {e(sched_desc)} (backup_worker.py + чистка старше {s['keep']} днів)</span>"
+               f"{cron_state}</div><br>"
+               f"<form method='post' action='/backup/cron'>"
+               f"<input type='hidden' name='enabled' value='{'off' if cron_on else 'on'}'>{cron_btn}</form></div>"
+               if IS_LINUX else
+               "<h2>Автоматизація (cron)</h2><div class='card'>"
+               "<div class='kv'><span>Автобекап за розкладом</span>"
+               "<span class='badge'>недоступно на цій платформі</span></div>"
+               "<p class='mut'>Планувальник cron є лише на Linux; на цій платформі автозапуск "
+               "налаштовується засобами ОС (Планувальник завдань / launchd), який періодично "
+               "запускає backup_worker.py зі скрипту панелі.</p></div>")
             + "<h2>Налаштування автоматизації</h2><div class='card'>"
               "<form method='post' action='/backup/settings'>"
               "<div class='kv'><span>Розклад автобекапу</span>"
@@ -432,14 +495,14 @@ def backup_settings(req: Request, schedule: str = Form(""),
         audit("backup_settings_reject", f"keep: {str(keep)[:20]}")
         return RedirectResponse("/backup?err=set", 303)
     dest = dest.strip()
-    if not DEST_RE.match(dest):
+    if not _dest_ok(dest):
         audit("backup_settings_reject", f"dest: {dest[:60]}")
         return RedirectResponse("/backup?err=set", 303)
     s = _load_settings()
     s["schedule"], s["keep"], s["dest"] = schedule, keep_n, dest
     ok = _save_settings(s)
     cron_ok = True
-    s["enabled"] = cron_enabled()
+    s["enabled"] = cron_enabled() if IS_LINUX else False
     if s["enabled"]:
         # перезаписуємо cron-рядок з вибраним розкладом
         cron_ok = cron_set(True, schedule)
@@ -455,6 +518,10 @@ def backup_cron(req: Request, enabled: str = Form("")):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if not IS_LINUX:
+        # cron існує лише на Linux — на інших платформах кнопка й не показується
+        audit("backup_cron_reject", "cron недоступний на цій платформі")
+        return RedirectResponse("/backup?err=cron", 303)
     on = enabled.strip().lower() == "on"
     s = _load_settings()
     ok = cron_set(on, s["schedule"])

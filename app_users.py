@@ -49,7 +49,7 @@ def eff_allowed(u, payload_allowed=None):
 
 # ---------- токени ----------
 def _token(req: Request):
-    """Декодує підписаний токен (lh_session або lh_guest) → dict | None."""
+    """Декодує підписаний токен (lh_session або lh_guest) -> dict | None."""
     for cname in ("lh_session", "lh_guest"):
         tok = req.cookies.get(cname, "")
         if not tok or "." not in tok: continue
@@ -67,7 +67,7 @@ def is_admin(req: Request) -> bool:
     return bool(d) and session_ok(req) and d.get("role") != "guest"
 
 def require_path(req: Request, path: str) -> bool:
-    """admin → True; гость → шлях у allowed (префіксно); неавторизований → False."""
+    """admin -> True; гость -> шлях у allowed (префіксно); неавторизований -> False."""
     d = _token(req)
     if d is None: return False
     if d.get("role") != "guest": return True
@@ -111,10 +111,10 @@ def users_page(req: Request):
                  f"<td class='mut'>{e(str(last))}</td>"
                  f"<td><form class='inline' method='post' action='/users/toggle'>"
                  f"<input type='hidden' name='id' value='{e(u['id'])}'>"
-                 f"<button class='gray' title='Увімкнути/вимкнути'>{'⏸' if on else '▶'}</button></form> "
+                 f"<button class='gray' title='Увімкнути/вимкнути'>{'Вимкнути' if on else 'Увімкнути'}</button></form> "
                  f"<form class='inline' method='post' action='/users/delete'>"
                  f"<input type='hidden' name='id' value='{e(u['id'])}'>"
-                 f"<button class='danger' title='Видалити'>✕</button></form></td></tr>")
+                 f"<button class='danger' title='Видалити'>Видалити</button></form></td></tr>")
     table = (f"<table><tr><th>Ім'я</th><th>Роль</th><th>Дозволені розділи</th><th>Стан</th>"
              f"<th>Останній вхід</th><th></th></tr>{rows}</table>"
              if rows else "<p class='mut'>Гостей ще немає. Додайте першого користувача нижче.</p>")
@@ -124,7 +124,7 @@ def users_page(req: Request):
             f"<input name='name' placeholder=\"Ім'я\" maxlength='32' required style='width:220px'> "
             f"<input name='pin' type='password' inputmode='numeric' pattern='\\d{{4,8}}' "
             f"placeholder='PIN 4-8 цифр' required style='width:170px'>"
-            f"<br><br><label class='mut'>Дозволені розділи (Ctrl/⌘ + клік — вибір кількох; нічого не вибрано = чат і база знань):</label><br>"
+            f"<br><br><label class='mut'>Дозволені розділи (Ctrl/Cmd + клік — вибір кількох; нічого не вибрано = чат і база знань):</label><br>"
             f"<select name='allowed' multiple size='7' style='width:100%;max-width:420px'>{opts}</select>"
             f"<br><br><button>Додати</button></form></div>")
     note = ("<div class='top-note'>Гость входить на сторінці <a href='/users/guest-login'>/users/guest-login</a> "

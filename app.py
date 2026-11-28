@@ -209,7 +209,7 @@ def dash(req: Request):
         rows = ""
         for line in out.strip().splitlines():
             n, s = line.split("|", 1)
-            btn = f"<form class='inline' method='post' action='/action/restart'><input type='hidden' name='name' value='{n}'><button class='gray' {'disabled' if n not in DOCKER_WHITELIST else ''}>↻</button></form>"
+            btn = f"<form class='inline' method='post' action='/action/restart'><input type='hidden' name='name' value='{n}'><button class='gray' {'disabled' if n not in DOCKER_WHITELIST else ''}>Перезапустити</button></form>"
             rows += f"<tr><td>{n}</td><td>{s}</td><td>{btn}</td></tr>"
         ct = f"<table><tr><th>Контейнер</th><th>Статус</th><th></th></tr>{rows}</table>"
     except Exception as e:
@@ -222,7 +222,7 @@ def dash(req: Request):
 {disks}</div>
 <h2>Ollama — моделі</h2><div class='card'>{models}</div>
 <h2>Docker-контейнери</h2><div class='card'>{ct}</div>
-<p style='color:#5c6575;font-size:12px'>Перезапуск системних сервісів (ollama, ssh) — через Cockpit → Services.</p>"""
+<p style='color:#5c6575;font-size:12px'>Перезапуск системних сервісів (ollama, ssh) — через Cockpit -> Services.</p>"""
     return page("LocalHub", body)
 
 @app.get("/keys", response_class=HTMLResponse)

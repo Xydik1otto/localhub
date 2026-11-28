@@ -233,7 +233,7 @@ def _target_html(ch: dict) -> str:
     t = ch["type"]
     if t == "email_smtp":
         port = ch.get("smtp_port") or 587
-        return (f"{e(ch.get('smtp_host') or '—')}: {e(port)} → "
+        return (f"{e(ch.get('smtp_host') or '—')}: {e(port)} -> "
                 f"{e(ch.get('email_to') or '—')} · user {e(_mask(ch.get('smtp_user', '')))}")
     s = e(_mask(ch.get("url", "")))
     if t in ("ntfy", "gotify") and ch.get("token"):
@@ -262,23 +262,23 @@ def notify_page(req: Request, test: str = ""):
     if topic:
         note = (f"<div class='top-note'><b>Канал створено.</b> Топік: "
                 f"<code>{e(topic)}</code><br>"
-                f"1) У застосунку ntfy на телефоні: <b>+</b> → Subscribe to topic → "
+                f"1) У застосунку ntfy на телефоні: <b>+</b> -> Subscribe to topic -> "
                 f"<code>{e(topic)}</code><br>"
                 f"2) Готово — push приде на телефон. Топік більше не показуватиметься "
                 f"повністю (лише маскований у списку каналів).</div>")
     if test:
         from urllib.parse import unquote as _uq
         if test == "ok":
-            note = "<div class='top-note'><span class='ok'>✓</span> Тестове повідомлення надіслано.</div>"
+            note = "<div class='top-note'>Тестове повідомлення надіслано.</div>"
         elif test.startswith("fail:"):
-            note = (f"<div class='top-note'><span class='err'>✗</span> Помилка тесту: "
+            note = (f"<div class='top-note'>Помилка тесту: "
                     f"{e(_uq(test[5:]))}</div>")
         elif test == "notfound":
-            note = "<div class='top-note'><span class='err'>✗</span> Канал не знайдено.</div>"
+            note = "<div class='top-note'>Канал не знайдено.</div>"
         elif test == "max":
-            note = f"<div class='top-note'><span class='err'>✗</span> Максимум {MAX_CHANNELS} каналів.</div>"
+            note = f"<div class='top-note'>Максимум {MAX_CHANNELS} каналів.</div>"
         elif test == "fmt":
-            note = ("<div class='top-note'><span class='err'>✗</span> Заповни поля потрібні "
+            note = ("<div class='top-note'>Заповни поля потрібні "
                     "для цього типу каналу (URL / email + SMTP-сервер).</div>")
 
     rows = ""
@@ -286,7 +286,7 @@ def notify_page(req: Request, test: str = ""):
         st = last.get(c["id"])
         if st:
             ok = bool(st.get("ok"))
-            last_cell = (f"<span class='{'ok' if ok else 'err'}'>{'✓' if ok else '✗'}</span> "
+            last_cell = (f"<span class='{'ok' if ok else 'err'}'>{'ok' if ok else 'fail'}</span> "
                          f"<span class='mut'>{e(st.get('t', '')[11:16])} UTC "
                          f"{e((st.get('err') or '')[:60])}</span>")
         else:
@@ -304,11 +304,11 @@ def notify_page(req: Request, test: str = ""):
                  f"<button class='gray'>Тест</button></form> "
                  f"<form class='inline' method='post' action='/notify/toggle'>"
                  f"<input type='hidden' name='id' value='{e(c['id'])}'>"
-                 f"<button class='gray'>{'⏸ Вимкнути' if c.get('enabled') else '▶ Увімкнути'}</button></form> "
+                 f"<button class='gray'>{'Вимкнути' if c.get('enabled') else 'Увімкнути'}</button></form> "
                  f"<form class='inline' method='post' action='/notify/delete' "
                  f"onsubmit=\"return confirm('Видалити цей канал?')\">"
                  f"<input type='hidden' name='id' value='{e(c['id'])}'>"
-                 f"<button class='danger'>✕</button></form></td></tr>")
+                 f"<button class='danger'>Видалити</button></form></td></tr>")
     if not rows:
         rows = ("<tr><td colspan='7' class='mut'>Каналів ще немає — додай перший нижче "
                 "(найпростіше — ntfy: безкоштовний push на телефон).</td></tr>")
@@ -331,7 +331,7 @@ def notify_page(req: Request, test: str = ""):
     body = f"""
 {head('Хаб сповіщень', 'Мультиканальна відправка: webhook, Discord, ntfy, Gotify, Email (SMTP). send_notify(title, body) шле в усі увімкнені канали одразу.')}
 {note}
-<h2>Канали <span class='mut' data-tip='Кожне повідомлення йде в усі увімкнені канали одночасно. Кожен канал — окремий try з таймаутом 10 с, результат пишеться в notify_log.jsonl.'>ⓘ</span></h2>
+<h2>Канали <span class='mut' data-tip='Кожне повідомлення йде в усі увімкнені канали одночасно. Кожен канал — окремий try з таймаутом 10 с, результат пишеться в notify_log.jsonl.'>деталі</span></h2>
 <div class='card'>
 <table><tr><th>Тип</th><th>Назва</th><th>Ціль</th><th>Стан</th><th>24 год</th><th>Остання відправка</th><th>Дії</th></tr>{rows}</table>
 </div>
@@ -373,7 +373,7 @@ ntShow(document.getElementById('nt-type').value);
 </script>
 <h2>Статистика за 24 год</h2>
 <div class='card'>{stat_rows}</div>
-<h2>Останні події логу <span class='mut' data-tip='DATA/notify_log.jsonl — до 5000 останніх записів {{t, channel, ok, err}}.'>ⓘ</span></h2>
+<h2>Останні події логу <span class='mut' data-tip='DATA/notify_log.jsonl — до 5000 останніх записів {{t, channel, ok, err}}.'>деталі</span></h2>
 <div class='card'>
 <table><tr><th>Час (UTC)</th><th>Канал</th><th>Результат</th><th>Помилка</th></tr>{log_rows}</table>
 </div>
@@ -390,7 +390,7 @@ ntShow(document.getElementById('nt-type').value);
 <div class='card'>
 <ol style='margin:4px 0 0;padding-left:20px;line-height:1.8'>
 <li>Встанови застосунок <b>ntfy</b> (App Store / Google Play / F-Droid).</li>
-<li>У застосунку натисни <b>+</b> → «Subscribe to topic» і введи вигаданий топік, напр. <code>my-hub-7f3k</code> (чим довше і випадковіше — тим краще).</li>
+<li>У застосунку натисни <b>+</b> -> «Subscribe to topic» і введи вигаданий топік, напр. <code>my-hub-7f3k</code> (чим довше і випадковіше — тим краще).</li>
 <li>Додай тут канал типу <b>ntfy</b> з URL <code>https://ntfy.sh/my-hub-7f3k</code>.</li>
 <li>Готово: ntfy.sh — безкоштовний, push іде без власного сервера. Для приватності можна підняти self-hosted ntfy і вказати його URL.</li>
 </ol>
@@ -710,13 +710,13 @@ def _hooks_html() -> str:
                  f"<td><input name='deb_{ev}' value='{e(conf.get('debounce_min', meta['debounce_min']))}' style='width:70px'></td>"
                  f"<td><form class='inline' method='post' action='/notify/hook/toggle'>"
                  f"<input type='hidden' name='event' value='{ev}'>"
-                 f"<button class='gray'>{'⏸' if en else '▶'}</button></form></td></tr>")
+                 f"<button class='gray'>{'Вимкнути' if en else 'Увімкнути'}</button></form></td></tr>")
     tmpl = "".join(
         f"<div class='kv'><span><b>{e(m['label'])}</b> (<code>{ev}</code>)</span></div>"
         f"<div class='row'><input name='title_{ev}' value='{e(hooks.get(ev, {}).get('title', m['title']))}' style='flex:1;min-width:240px'>"
         f"<input name='body_{ev}' value='{e(hooks.get(ev, {}).get('body', m['body']))}' style='flex:2;min-width:320px'></div>"
         for ev, m in HOOKS_META.items())
-    return (f"<h2>Хуки подій <span class='mut' data-tip='Фоновий спостерігач перевіряє кожні 60 с: docker, диск, помилки генерацій, нова версія панелі. Поріг і пауза — тут; fire_event(event, **vars) доступний іншим модулям.'>ⓘ</span></h2>"
+    return (f"<h2>Хуки подій <span class='mut' data-tip='Фоновий спостерігач перевіряє кожні 60 с: docker, диск, помилки генерацій, нова версія панелі. Поріг і пауза — тут; fire_event(event, **vars) доступний іншим модулям.'>деталі</span></h2>"
             f"<div class='card'><table><tr><th>Подія</th><th>Поріг</th><th>Пауза (хв)</th><th></th></tr>{rows}</table>"
             f"<form method='post' action='/notify/hooks/save'>{tmpl}"
             f"<br><button>Зберегти шаблони</button></form></div>")

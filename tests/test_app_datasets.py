@@ -864,7 +864,7 @@ class TestSearchPage:
         r = client.get("/datasets", params={})  # гріємо fixture; реальний запит нижче
         r = client.get("/datasets/search", params={"q": "cats"})
         assert r.status_code == 200
-        assert "u/d" in r.text and "🔒 gated" in r.text
+        assert "u/d" in r.text and "badge warn'>gated" in r.text
         assert "parquet" in r.text and "text-generation" in r.text
         assert "Огляд і завантаження" in r.text
 
@@ -922,7 +922,7 @@ class TestSearchPage:
         assert r.status_code == 200
         assert "ds/one" in r.text and "5 000" in r.text and "csv" in r.text
         assert "summarization" in r.text
-        assert "gh/one" in r.text and "★ 9" in r.text
+        assert "gh/one" in r.text and "Зірок: 9" in r.text
 
     def test_network_errors_shown_as_note(self, client, monkeypatch):
         err = urllib.error.URLError("мережа недоступна")
@@ -937,8 +937,8 @@ class TestSearchPage:
         r = client.get("/datasets/search", params={"fmt": "csv", "type": "benchmark"})
         assert r.status_code == 200
         assert "Формат:" in r.text and "Тип:" in r.text and "Завдання:" in r.text
-        assert "csv ✕" in r.text          # активний формат (badge ok + ✕)
-        assert "Benchmark ✕" in r.text    # активний тип
+        assert "csv ×" in r.text          # активний формат (badge ok + ×)
+        assert "Benchmark ×" in r.text    # активний тип
         assert "imagefolder" in r.text    # решта форматів у барі
         # параметри дійшли до _hf_search
         hf_url = [u for u in urls if "api/datasets" in u][0]
@@ -947,7 +947,7 @@ class TestSearchPage:
     def test_task_bar_active(self, client, monkeypatch):
         patch_urlopen(monkeypatch, {"api/datasets": []})
         r = client.get("/datasets/search", params={"type": "text-generation"})
-        assert "Генерація тексту ✕" in r.text
+        assert "Генерація тексту ×" in r.text
 
 
 # ============================ GET /datasets/hf ============================
