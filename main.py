@@ -10,6 +10,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import common
+import i18n as _i18n
 from common import (CSS, audit, check_pw, e, fmt_size, get_services, gpu_info, head,
                     load_auth, mem_info, page, run_cmd, save_auth, session_ok, set_ip,
                     set_session, tcp_up, DOCKER_WHITELIST)
@@ -107,17 +108,17 @@ def login_form(req: Request):
     a = load_auth()
     if a["locked_until"] > time.time():
         left = int(a["locked_until"] - time.time())
-        return HTMLResponse(f"<!doctype html><meta charset='utf-8'><body style='background:#0e1013;color:#d7dce5;font:15px system-ui'>Заблоковано. Спроба через {left//60+1} хв.</body>")
+        return HTMLResponse(f"<!doctype html><html lang='{_i18n._user_lang()}'{_i18n.dir_attr()}><meta charset='utf-8'><body style='background:#0e1013;color:#d7dce5;font:15px system-ui'>{_i18n.tr('login.locked').format(m=left//60+1)}</body></html>")
     try:
         if a.get("totp_enabled") and pre_auth_ok(req):
             return RedirectResponse("/login/2fa", 303)
     except NameError:
         pass
-    return HTMLResponse(f"<!doctype html><html lang='uk'><head><meta charset='utf-8'><title>LocalHub</title><style>{CSS}</style></head>"
+    return HTMLResponse(f"<!doctype html><html lang='{_i18n._user_lang()}'{_i18n.dir_attr()}><head><meta charset='utf-8'><title>LocalHub</title><style>{CSS}</style></head>"
         f"<body style='display:block'><div style='max-width:360px;margin:16vh auto' class='card'>"
-        f"<h1>LocalHub</h1><p class='sub'>Вхід на сервер {e(common.HOST_IP)}</p>"
-        f"<form method='post' action='/login'><input type='password' name='pw' placeholder='Пароль' style='width:100%' autofocus>"
-        f"<br><br><button style='width:100%'>Увійти</button></form></div></body></html>")
+        f"<h1>LocalHub</h1><p class='sub'>{_i18n.tr('login.for_ip').format(ip=e(common.HOST_IP))}</p>"
+        f"<form method='post' action='/login'><input type='password' name='pw' placeholder='{_i18n.tr('login.password')}' style='width:100%' autofocus>"
+        f"<br><br><button style='width:100%'>{_i18n.tr('login.btn')}</button></form></div></body></html>")
 
 @app.post("/login")
 def login(pw: str = Form("")):
@@ -155,11 +156,11 @@ def dash(req: Request):
     for s in svcs: groups.setdefault(s["group"], []).append(s)
     tiles = ""
     for g, items in groups.items():
-        tiles += f"<h2>{e(g)}</h2><div class='grid'>"
+        tiles += f"<h2>{e(common.tr_maybe(g))}</h2><div class='grid'>"
         for s in items:
             up = tcp_up(s["port"])
-            tiles += (f"<div class='card' data-tip='{e(s.get('desc',''))}'><span class='dot {'up' if up else 'down'}'></span>"
-                      f"<b>{e(s['name'])}</b> <a href='{e(s['url'])}' style='float:right' title='Відкрити'>Відкрити</a>"
+            tiles += (f"<div class='card' data-tip='{e(common.tr_maybe(s.get('desc','')))}'><span class='dot {'up' if up else 'down'}'></span>"
+                      f"<b>{e(s['name'])}</b> <a href='{e(s['url'])}' style='float:right' title='{_i18n.tr('ui.open')}'>{_i18n.tr('ui.open')}</a>"
                       f"<br><span class='mut' style='font-size:12px'>{e(s['url'])}</span></div>")
         tiles += "</div>"
     # load_avg() — крос-платформенна обгортка (на Windows повертає None)
@@ -173,7 +174,7 @@ def dash(req: Request):
     gu, gmu, gmt = gpu_info()
     try:
         uptime = float(Path("/proc/uptime").read_text().split()[0])
-        upt_s = f"{int(uptime//86400)}д {int(uptime%86400//3600)} год"
+        upt_s = _i18n.tr('time.d_h').format(d=int(uptime//86400), h=int(uptime%86400//3600))
     except Exception:
         upt_s = "—"
     disk_html = ""
@@ -181,7 +182,7 @@ def dash(req: Request):
         try:
             t, u, _ = shutil.disk_usage(mp); pct = round(u / t * 100)
             cls = "g" if pct < 80 else ("w" if pct < 92 else "b")
-            disk_html += (f"<div class='kv'><span>{e(mp)}</span><span>{u//2**30} / {t//2**30} ГБ ({pct}%)</span></div>"
+            disk_html += (f"<div class='kv'><span>{e(mp)}</span><span>{u//2**30} / {t//2**30} {_i18n.tr('unit.gb')} ({pct}%)</span></div>"
                           f"<div class='bar {cls}'><i style='width:{pct}%'></i></div>")
         except OSError:
             pass
@@ -190,27 +191,27 @@ def dash(req: Request):
     sec = _ssh_ok_count()
     stats = f"""
 <div class='row'>
-<div class='card stat'><a href='/system/load'><div class='v'>{load_txt}</div><div class='l'>Load 1 хв / 8 ядер</div></a></div>
-<div class='card stat'><a href='/system/mem'><div class='v'>{mem_pct}%</div><div class='l'>RAM {mem_u//2**20}/{mem_t//2**20} МБ</div><div class='bar g'><i style='width:{mem_pct}%'></i></div></a></div>
-<div class='card stat'><a href='/system/gpu'><div class='v'>{'—' if gu is None else str(gu)+'%'}</div><div class='l'>GPU{' ' + str(gmu)+'/'+str(gmt)+' МБ' if gu is not None else ' недоступний'}</div></a></div>
-<div class='card stat'><a href='/models' style='color:inherit;text-decoration:none'><div class='v'>{n_models}</div><div class='l'>Моделей Ollama</div></a></div>
-<div class='card stat'><a href='/security' style='color:inherit;text-decoration:none'><div class='v' style="color:{'var(--ok)' if sec['failed']==0 else 'var(--warn)'}">{'0' if sec['failed']==0 else str(sec['failed'])}</div><div class='l'>Невдалих SSH за 24 год</div></a></div>
-<div class='card stat'><a href='/system/uptime'><div class='v'>{upt_s}</div><div class='l'>Аптайм сервера</div></a></div></div>"""
+<div class='card stat'><a href='/system/load'><div class='v'>{load_txt}</div><div class='l'>{_i18n.plural(8, 'dash.load1_n').format(n=8)}</div></a></div>
+<div class='card stat'><a href='/system/mem'><div class='v'>{mem_pct}%</div><div class='l'>{_i18n.tr('dash.ram').format(u=mem_u//2**20, t=mem_t//2**20)}</div><div class='bar g'><i style='width:{mem_pct}%'></i></div></a></div>
+<div class='card stat'><a href='/system/gpu'><div class='v'>{'—' if gu is None else str(gu)+'%'}</div><div class='l'>GPU{' ' + str(gmu)+'/'+str(gmt)+' '+_i18n.tr('unit.mb') if gu is not None else ' ' + _i18n.tr('dash.gpu_na')}</div></a></div>
+<div class='card stat'><a href='/models' style='color:inherit;text-decoration:none'><div class='v'>{n_models}</div><div class='l'>{_i18n.tr('dash.models')}</div></a></div>
+<div class='card stat'><a href='/security' style='color:inherit;text-decoration:none'><div class='v' style="color:{'var(--ok)' if sec['failed']==0 else 'var(--warn)'}">{'0' if sec['failed']==0 else str(sec['failed'])}</div><div class='l'>{_i18n.tr('dash.ssh_fail')}</div></a></div>
+<div class='card stat'><a href='/system/uptime'><div class='v'>{upt_s}</div><div class='l'>{_i18n.tr('dash.uptime_l')}</div></a></div></div>"""
     out = run_cmd(["docker", "ps", "--format", "{{.Names}}|{{.Status}}"], 8)
     rows = ""
     for line in out.strip().splitlines():
         if "|" not in line: continue
         n, s = line.split("|", 1)
         btn = (f"<form class='inline' method='post' action='/action/restart'><input type='hidden' name='name' value='{e(n)}'>"
-               f"<button class='gray' {'disabled' if n not in DOCKER_WHITELIST else ''} title='Перезапустити'>Перезапустити</button></form>")
+               f"<button class='gray' {'disabled' if n not in DOCKER_WHITELIST else ''} title='{_i18n.tr('ui.restart')}'>{_i18n.tr('ui.restart')}</button></form>")
         rows += f"<tr><td>{e(n)}</td><td>{e(s)}</td><td>{btn}</td></tr>"
-    ct = f"<table><tr><th>Контейнер</th><th>Статус</th><th></th></tr>{rows}</table>" if rows else "<p class='mut'>docker недоступний</p>"
-    models_link = "<a href='/models'>Керувати моделями</a>" if n_models else ""
-    body = (head("Дашборд", "Стан сервера, сервісів і безпеки. Наведений на плитку — опис.")
+    ct = f"<table><tr><th>{_i18n.tr('dash.th_container')}</th><th>{_i18n.tr('ui.status')}</th><th></th></tr>{rows}</table>" if rows else f"<p class='mut'>{_i18n.tr('dash.docker_na')}</p>"
+    models_link = f"<a href='/models'>{_i18n.tr('dash.manage_models')}</a>" if n_models else ""
+    body = (head(_i18n.tr('nav.dash'), _i18n.tr('dash.sub'))
             + stats + tiles
-            + f"<h2><a href='/system/docker' style='color:inherit;text-decoration:none'>Docker-контейнери</a> <span class='mut' data-tip='Перезапуск дозволений лише для сервісів із білого списку. Системні сервіси (ollama, ssh) — через Cockpit -> Services.'>деталі</span></h2><div class='card'>{ct}</div>"
-            + (f"<div class='top-note'>Моделей Ollama: <b>{n_models}</b> · {models_link} · <a href='/datasets'>Датасети</a></div>"))
-    return page("Дашборд", body, "/")
+            + f"<h2><a href='/system/docker' style='color:inherit;text-decoration:none'>{_i18n.tr('dash.docker_h')}</a> <span class='mut' data-tip='{e(_i18n.tr('dash.docker_tip'))}'>{_i18n.tr('ui.details')}</span></h2><div class='card'>{ct}</div>"
+            + (f"<div class='top-note'>{_i18n.tr('dash.models_n')} <b>{n_models}</b> · {models_link} · <a href='/datasets'>{_i18n.tr('nav.datasets')}</a></div>"))
+    return page(_i18n.tr('nav.dash'), body, "/")
 
 @app.post("/action/restart")
 def action_restart(req: Request, name: str = Form("")):
@@ -232,14 +233,14 @@ def _guard(req: Request):
 
 def _back():
     return ("<p style='margin:0 0 12px'><a href='/' style='display:inline-block;padding:8px 14px;"
-            "border:1px solid #333b4c;border-radius:9px;background:#232a37;color:#c6cdd9'>Дашборд</a></p>")
+            f"border:1px solid #333b4c;border-radius:9px;background:#232a37;color:#c6cdd9'>{_i18n.tr('nav.dash')}</a></p>")
 
 def _ps_table(out: str) -> str:
     """Таблиця .card з виводу `ps aux ... | head -11` (перший рядок — заголовок)."""
     try:
         lines = [ln for ln in (out or "").splitlines() if ln.strip()]
         if len(lines) < 2:
-            return "<p class='mut'>Дані ps недоступні.</p>"
+            return f"<p class='mut'>{_i18n.tr('sys.ps_na')}</p>"
         rows = ""
         for ln in lines[1:11]:
             parts = ln.split(None, 10)
@@ -248,11 +249,11 @@ def _ps_table(out: str) -> str:
             rows += (f"<tr><td>{e(user)}</td><td>{e(pid)}</td><td>{e(cpu)}</td><td>{e(mem)}</td>"
                      f"<td>{e(rss)}</td><td class='mut'>{e(cmd[:90])}</td></tr>")
         if not rows:
-            return "<p class='mut'>Немає даних про процеси.</p>"
-        return ("<table><tr><th>Користувач</th><th>PID</th><th>CPU %</th><th>MEM %</th>"
-                "<th>RSS, КБ</th><th>Команда</th></tr>" + rows + "</table>")
+            return f"<p class='mut'>{_i18n.tr('sys.ps_none')}</p>"
+        return (f"<table><tr><th>{_i18n.tr('sys.th_user')}</th><th>PID</th><th>CPU %</th><th>MEM %</th>"
+                f"<th>{_i18n.tr('sys.th_rss')}</th><th>{_i18n.tr('sys.th_cmd')}</th></tr>" + rows + "</table>")
     except Exception as ex:
-        return f"<p class='mut'>Не вдалося розібрати вивід ps: {e(ex)}</p>"
+        return f"<p class='mut'>{_i18n.tr('sys.ps_parse_err').format(ex=e(ex))}</p>"
 
 def _cpu_cores_html() -> str:
     """По-ядерний % CPU: два сніпшоти /proc/stat з інтервалом 0.5 с."""
@@ -276,10 +277,10 @@ def _cpu_cores_html() -> str:
             cells += (f"<div class='kv'><span>{e(cpu)}</span><span>{pct}%</span></div>"
                       f"<div class='bar {cls}'><i style='width:{pct}%'></i></div>")
         if not cells:
-            return "<p class='mut'>/proc/stat недоступний.</p>"
-        return f"<div class='card'><h2 style='margin-top:0'>По-ядерний % (інтервал 0.5 с)</h2>{cells}</div>"
+            return f"<p class='mut'>{_i18n.tr('sys.procstat_na')}</p>"
+        return f"<div class='card'><h2 style='margin-top:0'>{_i18n.tr('sys.cores_h')}</h2>{cells}</div>"
     except Exception as ex:
-        return f"<p class='mut'>По-ядерне навантаження недоступне: {e(ex)}</p>"
+        return f"<p class='mut'>{_i18n.tr('sys.cores_err').format(ex=e(ex))}</p>"
 
 @app.get("/system/load", response_class=HTMLResponse)
 def sys_load(req: Request):
@@ -289,19 +290,19 @@ def sys_load(req: Request):
         # load_avg() повертає tuple або None (на Windows getloadavg відсутній)
         avg = common.load_avg()
         if avg is None:
-            loads = "<p class='mut'>Load average недоступний на цій платформі.</p>"
+            loads = f"<p class='mut'>{_i18n.tr('sys.load_na')}</p>"
         else:
             l1, l5, l15 = avg
-            loads = (f"<div class='kv'><span>Load 1 хв</span><span>{l1:.2f}</span></div>"
-                     f"<div class='kv'><span>Load 5 хв</span><span>{l5:.2f}</span></div>"
-                     f"<div class='kv'><span>Load 15 хв</span><span>{l15:.2f}</span></div>")
+            loads = (f"<div class='kv'><span>{_i18n.tr('sys.load_1m')}</span><span>{l1:.2f}</span></div>"
+                     f"<div class='kv'><span>{_i18n.tr('sys.load_5m')}</span><span>{l5:.2f}</span></div>"
+                     f"<div class='kv'><span>{_i18n.tr('sys.load_15m')}</span><span>{l15:.2f}</span></div>")
         top = run_cmd(["bash", "-lc", "ps aux --sort=-%cpu | head -11"], 10)
-        body = (_back() + head("Навантаження CPU", "Load average, по-ядерний % і топ-10 процесів за CPU")
+        body = (_back() + head(_i18n.tr('sys.load_title'), _i18n.tr('sys.load_sub'))
                 + f"<div class='card'>{loads}</div>" + _cpu_cores_html()
-                + f"<h2>Топ-10 процесів за CPU</h2><div class='card'>{_ps_table(top)}</div>")
+                + f"<h2>{_i18n.tr('sys.cpu_top')}</h2><div class='card'>{_ps_table(top)}</div>")
     except Exception as ex:
-        body = _back() + head("Навантаження CPU", "") + f"<p class='err'>Не вдалося зібрати дані: {e(ex)}</p>"
-    return page("Навантаження CPU", body, "/")
+        body = _back() + head(_i18n.tr('sys.load_title'), "") + f"<p class='err'>{_i18n.tr('sys.gather_err').format(ex=e(ex))}</p>"
+    return page(_i18n.tr('sys.load_title'), body, "/")
 
 @app.get("/system/mem", response_class=HTMLResponse)
 def sys_mem(req: Request):
@@ -312,34 +313,34 @@ def sys_mem(req: Request):
             mi = {}
             for line in Path("/proc/meminfo").read_text().splitlines():
                 k, v, *_ = line.split(); mi[k.rstrip(":")] = int(v)
-            mb = lambda k: f"{mi.get(k, 0) // 1024} МБ"
+            mb = lambda k: f"{mi.get(k, 0) // 1024} {_i18n.tr('unit.mb')}"
             total = mi.get("MemTotal", 0); used = total - mi.get("MemAvailable", 0)
             pct = round(used / total * 100) if total else 0
-            rows = (f"<div class='kv'><span>Всього</span><span>{mb('MemTotal')}</span></div>"
-                    f"<div class='kv'><span>Зайнято (Total − Available)</span><span>{used // 1024} МБ</span></div>"
-                    f"<div class='kv'><span>Вільно (MemFree)</span><span>{mb('MemFree')}</span></div>"
-                    f"<div class='kv'><span>Буфери</span><span>{mb('Buffers')}</span></div>"
-                    f"<div class='kv'><span>Кеш</span><span>{mb('Cached')}</span></div>"
-                    f"<div class='kv'><span>Swap всього</span><span>{mb('SwapTotal')}</span></div>"
-                    f"<div class='kv'><span>Swap вільно</span><span>{mb('SwapFree')}</span></div>"
+            rows = (f"<div class='kv'><span>{_i18n.tr('sys.mem_total')}</span><span>{mb('MemTotal')}</span></div>"
+                    f"<div class='kv'><span>{_i18n.tr('sys.mem_used')}</span><span>{used // 1024} {_i18n.tr('unit.mb')}</span></div>"
+                    f"<div class='kv'><span>{_i18n.tr('sys.mem_free')}</span><span>{mb('MemFree')}</span></div>"
+                    f"<div class='kv'><span>{_i18n.tr('sys.mem_buffers')}</span><span>{mb('Buffers')}</span></div>"
+                    f"<div class='kv'><span>{_i18n.tr('sys.mem_cached')}</span><span>{mb('Cached')}</span></div>"
+                    f"<div class='kv'><span>{_i18n.tr('sys.mem_swap_total')}</span><span>{mb('SwapTotal')}</span></div>"
+                    f"<div class='kv'><span>{_i18n.tr('sys.mem_swap_free')}</span><span>{mb('SwapFree')}</span></div>"
                     f"<div class='bar g'><i style='width:{pct}%'></i></div>")
         else:
             # поза Linux /proc/meminfo немає — загальні цифри через mem_info (psutil)
             total, used = mem_info()
             if total:
                 pct = round(used / total * 100)
-                rows = (f"<div class='kv'><span>Всього</span><span>{total // 2**20} МБ</span></div>"
-                        f"<div class='kv'><span>Зайнято</span><span>{used // 2**20} МБ</span></div>"
+                rows = (f"<div class='kv'><span>{_i18n.tr('sys.mem_total')}</span><span>{total // 2**20} {_i18n.tr('unit.mb')}</span></div>"
+                        f"<div class='kv'><span>{_i18n.tr('sys.mem_used2')}</span><span>{used // 2**20} {_i18n.tr('unit.mb')}</span></div>"
                         f"<div class='bar g'><i style='width:{pct}%'></i></div>")
             else:
-                rows = "<p class='mut'>Статистика пам'яті недоступна на цій платформі.</p>"
+                rows = f"<p class='mut'>{_i18n.tr('sys.mem_na')}</p>"
         mem_html = f"<div class='card'>{rows}</div>"
         top = run_cmd(["bash", "-lc", "ps aux --sort=-%mem | head -11"], 10)
-        body = (_back() + head("Оперативна пам'ять", "RAM, swap і топ-10 процесів за пам'яттю")
-                + mem_html + f"<h2>Топ-10 процесів за RAM</h2><div class='card'>{_ps_table(top)}</div>")
+        body = (_back() + head(_i18n.tr('sys.mem_title'), _i18n.tr('sys.mem_sub'))
+                + mem_html + f"<h2>{_i18n.tr('sys.ram_top')}</h2><div class='card'>{_ps_table(top)}</div>")
     except Exception as ex:
-        body = _back() + head("Оперативна пам'ять", "") + f"<p class='err'>Не вдалося зібрати дані: {e(ex)}</p>"
-    return page("Пам'ять", body, "/")
+        body = _back() + head(_i18n.tr('sys.mem_title'), "") + f"<p class='err'>{_i18n.tr('sys.gather_err').format(ex=e(ex))}</p>"
+    return page(_i18n.tr('sys.mem_page'), body, "/")
 
 @app.get("/system/gpu", response_class=HTMLResponse)
 def sys_gpu(req: Request):
@@ -348,7 +349,7 @@ def sys_gpu(req: Request):
     try:
         full = run_cmd(["nvidia-smi"], 15)
         gpu_html = (f"<div class='card'><pre>{e(full)}</pre></div>" if full.strip()
-                    else "<p class='mut'>nvidia-smi недоступний — GPU не знайдено або драйвер відсутній.</p>")
+                    else f"<p class='mut'>{_i18n.tr('sys.gpu_na_drv')}</p>")
         apps_out = run_cmd(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory",
                             "--format=csv"], 10)
         if apps_out.strip():
@@ -357,11 +358,11 @@ def sys_gpu(req: Request):
                 pid, name, mem = (ln.split(",") + ["", "", ""])[:3]
                 rows += (f"<tr><td>{e(pid.strip())}</td><td>{e(name.strip())}</td>"
                          f"<td>{e(mem.strip())}</td></tr>")
-            apps_html = (f"<div class='card'><table><tr><th>PID</th><th>Процес</th><th>VRAM</th></tr>"
+            apps_html = (f"<div class='card'><table><tr><th>PID</th><th>{_i18n.tr('sys.th_proc')}</th><th>{_i18n.tr('sys.th_vram')}</th></tr>"
                          f"{rows}</table></div>" if rows
-                         else "<p class='mut'>Немає процесів, що використовують GPU для обчислень.</p>")
+                         else f"<p class='mut'>{_i18n.tr('sys.gpu_no_compute')}</p>")
         else:
-            apps_html = "<p class='mut'>Немає процесів, що використовують GPU для обчислень.</p>"
+            apps_html = f"<p class='mut'>{_i18n.tr('sys.gpu_no_compute')}</p>"
         ps = common.ollama_api("/api/ps") or {}
         mrows = ""
         for m in ps.get("models", []):
@@ -369,14 +370,14 @@ def sys_gpu(req: Request):
             try: sv = float(m.get("size_vram") or 0)
             except Exception: sv = 0
             mrows += f"<tr><td><b>{e(m.get('name', ''))}</b></td><td>{fmt_size(sv)}</td></tr>"
-        models_html = (f"<div class='card'><table><tr><th>Модель</th><th>VRAM</th></tr>{mrows}</table></div>"
-                       if mrows else "<p class='mut'>Немає завантажених моделей Ollama.</p>")
-        body = (_back() + head("GPU", "nvidia-smi, compute-процеси та завантажені моделі Ollama")
-                + gpu_html + f"<h2>Compute-процеси</h2>{apps_html}"
-                + f"<h2>Завантажені моделі Ollama (VRAM)</h2>{models_html}")
+        models_html = (f"<div class='card'><table><tr><th>{_i18n.tr('sys.th_model')}</th><th>{_i18n.tr('sys.th_vram')}</th></tr>{mrows}</table></div>"
+                       if mrows else f"<p class='mut'>{_i18n.tr('sys.gpu_models_na')}</p>")
+        body = (_back() + head(_i18n.tr('sys.gpu_title'), _i18n.tr('sys.gpu_sub'))
+                + gpu_html + f"<h2>{_i18n.tr('sys.gpu_compute_h')}</h2>{apps_html}"
+                + f"<h2>{_i18n.tr('sys.gpu_models_h')}</h2>{models_html}")
     except Exception as ex:
-        body = _back() + head("GPU", "") + f"<p class='err'>Не вдалося зібрати дані: {e(ex)}</p>"
-    return page("GPU", body, "/")
+        body = _back() + head(_i18n.tr('sys.gpu_title'), "") + f"<p class='err'>{_i18n.tr('sys.gather_err').format(ex=e(ex))}</p>"
+    return page(_i18n.tr('sys.gpu_title'), body, "/")
 
 @app.get("/system/uptime", response_class=HTMLResponse)
 def sys_uptime(req: Request):
@@ -393,18 +394,18 @@ def sys_uptime(req: Request):
         boot = run_cmd(["who", "-b"], 8)
         up_p = run_cmd(["uptime", "-p"], 8)
         last = run_cmd(["bash", "-lc", "last reboot | head -5"], 8)
-        rows = (f"<div class='kv'><span>Час UTC</span><span>{utc_now}</span></div>"
-                f"<div class='kv'><span>Час (Київ)</span><span>{kyiv_now}</span></div>"
-                f"<div class='kv'><span>Аптайм</span><span>{e(up_p.strip() or '—')}</span></div>"
-                f"<div class='kv'><span>Останнє завантаження (who -b)</span><span>{e(boot.strip() or '—')}</span></div>")
+        rows = (f"<div class='kv'><span>{_i18n.tr('sys.t_utc')}</span><span>{utc_now}</span></div>"
+                f"<div class='kv'><span>{_i18n.tr('sys.t_kyiv')}</span><span>{kyiv_now}</span></div>"
+                f"<div class='kv'><span>{_i18n.tr('sys.uptime_l2')}</span><span>{e(up_p.strip() or '—')}</span></div>"
+                f"<div class='kv'><span>{_i18n.tr('sys.boot_l')}</span><span>{e(boot.strip() or '—')}</span></div>")
         last_html = f"<div class='card'><pre>{e(last)}</pre></div>" if last.strip() \
-            else "<p class='mut'>Команда last недоступна.</p>"
-        body = (_back() + head("Аптайм сервера", "Час роботи, завантаження системи та перезавантаження")
+            else f"<p class='mut'>{_i18n.tr('sys.last_na')}</p>"
+        body = (_back() + head(_i18n.tr('dash.uptime_l'), _i18n.tr('sys.uptime_sub'))
                 + f"<div class='card'>{rows}</div>"
-                + f"<h2>Останні перезавантаження (last reboot)</h2>{last_html}")
+                + f"<h2>{_i18n.tr('sys.reboots_h')}</h2>{last_html}")
     except Exception as ex:
-        body = _back() + head("Аптайм сервера", "") + f"<p class='err'>Не вдалося зібрати дані: {e(ex)}</p>"
-    return page("Аптайм", body, "/")
+        body = _back() + head(_i18n.tr('dash.uptime_l'), "") + f"<p class='err'>{_i18n.tr('sys.gather_err').format(ex=e(ex))}</p>"
+    return page(_i18n.tr('sys.uptime_l2'), body, "/")
 
 @app.get("/system/docker", response_class=HTMLResponse)
 def sys_docker(req: Request):
@@ -419,21 +420,21 @@ def sys_docker(req: Request):
             if len(parts) != 3: continue
             rows += (f"<tr><td><b>{e(parts[0])}</b></td><td class='mut'>{e(parts[1])}</td>"
                      f"<td>{e(parts[2])}</td></tr>")
-        table = (f"<table><tr><th>Контейнер</th><th>Образ</th><th>Статус</th></tr>{rows}</table>"
-                 if rows else "<p class='mut'>docker недоступний або контейнерів немає.</p>")
+        table = (f"<table><tr><th>{_i18n.tr('dash.th_container')}</th><th>{_i18n.tr('sys.th_image')}</th><th>{_i18n.tr('ui.status')}</th></tr>{rows}</table>"
+                 if rows else f"<p class='mut'>{_i18n.tr('sys.docker_na2')}</p>")
         stats_out = run_cmd(["docker", "stats", "--no-stream"], 20)
         stats_html = f"<div class='card'><pre>{e(stats_out)}</pre></div>" if stats_out.strip() \
-            else "<p class='mut'>docker stats недоступний.</p>"
+            else f"<p class='mut'>{_i18n.tr('sys.stats_na')}</p>"
         df_out = run_cmd(["docker", "system", "df"], 20)
         df_html = f"<div class='card'><pre>{e(df_out)}</pre></div>" if df_out.strip() \
-            else "<p class='mut'>docker system df недоступний.</p>"
-        body = (_back() + head("Docker", "Контейнери, споживання ресурсів і займане місце")
+            else f"<p class='mut'>{_i18n.tr('sys.df_na')}</p>"
+        body = (_back() + head(_i18n.tr('page.docker'), _i18n.tr('sys.docker_sub'))
                 + f"<div class='card'>{table}</div>"
                 + f"<h2>docker stats --no-stream</h2>{stats_html}"
                 + f"<h2>docker system df</h2>{df_html}")
     except Exception as ex:
-        body = _back() + head("Docker", "") + f"<p class='err'>Не вдалося зібрати дані: {e(ex)}</p>"
-    return page("Docker", body, "/")
+        body = _back() + head(_i18n.tr('page.docker'), "") + f"<p class='err'>{_i18n.tr('sys.gather_err').format(ex=e(ex))}</p>"
+    return page(_i18n.tr('page.docker'), body, "/")
 
 @app.post("/lang")
 def set_lang_route(code: str = Form("")):

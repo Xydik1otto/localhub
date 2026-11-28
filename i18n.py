@@ -145,6 +145,147 @@ T.update({
                  "pt": "Aparência", "de": "Erscheinungsbild", "ja": "外観"},
 })
 
+
+# ---- 0.2.21: спільні ключі локалізації (каркас) ----
+T.update({
+    "ui.on": {"uk": "увімкнути", "en": "enable", "zh": "启用", "hi": "सक्षम करें", "es": "activar", "fr": "activer", "ar": "تفعيل", "pt": "ativar", "de": "aktivieren", "ja": "有効化"},
+    "ui.off": {"uk": "вимкнути", "en": "disable", "zh": "停用", "hi": "अक्षम करें", "es": "desactivar", "fr": "désactiver", "ar": "تعطيل", "pt": "desativar", "de": "deaktivieren", "ja": "無効化"},
+    "ui.enable": {"uk": "Увімкнути", "en": "Enable", "zh": "启用", "hi": "सक्षम करें", "es": "Activar", "fr": "Activer", "ar": "تفعيل", "pt": "Ativar", "de": "Aktivieren", "ja": "有効化"},
+    "ui.disable": {"uk": "Вимкнути", "en": "Disable", "zh": "停用", "hi": "अक्षम करें", "es": "Desactivar", "fr": "Désactiver", "ar": "تعطيل", "pt": "Desativar", "de": "Deaktivieren", "ja": "無効化"},
+    "ui.delete": {"uk": "Видалити", "en": "Delete", "zh": "删除", "hi": "हटाएँ", "es": "Eliminar", "fr": "Supprimer", "ar": "حذف", "pt": "Excluir", "de": "Löschen", "ja": "削除"},
+    "ui.save": {"uk": "Зберегти", "en": "Save", "zh": "保存", "hi": "सहेजें", "es": "Guardar", "fr": "Enregistrer", "ar": "حفظ", "pt": "Salvar", "de": "Speichern", "ja": "保存"},
+    "ui.cancel": {"uk": "Скасувати", "en": "Cancel", "zh": "取消", "hi": "रद्द करें", "es": "Cancelar", "fr": "Annuler", "ar": "إلغاء", "pt": "Cancelar", "de": "Abbrechen", "ja": "キャンセル"},
+    "ui.close": {"uk": "Закрити", "en": "Close", "zh": "关闭", "hi": "बंद करें", "es": "Cerrar", "fr": "Fermer", "ar": "إغلاق", "pt": "Fechar", "de": "Schließen", "ja": "閉じる"},
+    "ui.add": {"uk": "Додати", "en": "Add", "zh": "添加", "hi": "जोड़ें", "es": "Añadir", "fr": "Ajouter", "ar": "إضافة", "pt": "Adicionar", "de": "Hinzufügen", "ja": "追加"},
+    "ui.edit": {"uk": "Змінити", "en": "Edit", "zh": "编辑", "hi": "संपादित करें", "es": "Editar", "fr": "Modifier", "ar": "تحرير", "pt": "Editar", "de": "Bearbeiten", "ja": "編集"},
+    "ui.apply": {"uk": "Застосувати", "en": "Apply", "zh": "应用", "hi": "लागू करें", "es": "Aplicar", "fr": "Appliquer", "ar": "تطبيق", "pt": "Aplicar", "de": "Anwenden", "ja": "適用"},
+    "ui.reset": {"uk": "Скинути", "en": "Reset", "zh": "重置", "hi": "रीसेट करें", "es": "Restablecer", "fr": "Réinitialiser", "ar": "إعادة تعيين", "pt": "Redefinir", "de": "Zurücksetzen", "ja": "リセット"},
+    "ui.search": {"uk": "Пошук", "en": "Search", "zh": "搜索", "hi": "खोजें", "es": "Buscar", "fr": "Rechercher", "ar": "بحث", "pt": "Pesquisar", "de": "Suchen", "ja": "検索"},
+    "ui.copy": {"uk": "Копіювати", "en": "Copy", "zh": "复制", "hi": "कॉपी करें", "es": "Copiar", "fr": "Copier", "ar": "نسخ", "pt": "Copiar", "de": "Kopieren", "ja": "コピー"},
+    "ui.back": {"uk": "Назад", "en": "Back", "zh": "返回", "hi": "वापस", "es": "Atrás", "fr": "Retour", "ar": "رجوع", "pt": "Voltar", "de": "Zurück", "ja": "戻る"},
+    "ui.open": {"uk": "Відкрити", "en": "Open", "zh": "打开", "hi": "खोलें", "es": "Abrir", "fr": "Ouvrir", "ar": "فتح", "pt": "Abrir", "de": "Öffnen", "ja": "開く"},
+    "ui.show": {"uk": "Показати", "en": "Show", "zh": "显示", "hi": "दिखाएँ", "es": "Mostrar", "fr": "Afficher", "ar": "عرض", "pt": "Mostrar", "de": "Anzeigen", "ja": "表示"},
+    "ui.hide": {"uk": "Приховати", "en": "Hide", "zh": "隐藏", "hi": "छिपाएँ", "es": "Ocultar", "fr": "Masquer", "ar": "إخفاء", "pt": "Ocultar", "de": "Ausblenden", "ja": "非表示"},
+    "ui.yes": {"uk": "Так", "en": "Yes", "zh": "是", "hi": "हाँ", "es": "Sí", "fr": "Oui", "ar": "نعم", "pt": "Sim", "de": "Ja", "ja": "はい"},
+    "ui.no": {"uk": "Ні", "en": "No", "zh": "否", "hi": "नहीं", "es": "No", "fr": "Non", "ar": "لا", "pt": "Não", "de": "Nein", "ja": "いいえ"},
+    "ui.none": {"uk": "Немає", "en": "None", "zh": "无", "hi": "कोई नहीं", "es": "Ninguno", "fr": "Aucun", "ar": "لا شيء", "pt": "Nenhum", "de": "Keine", "ja": "なし"},
+    "ui.all": {"uk": "Усі", "en": "All", "zh": "全部", "hi": "सभी", "es": "Todos", "fr": "Tout", "ar": "الكل", "pt": "Todos", "de": "Alle", "ja": "すべて"},
+    "ui.refresh": {"uk": "Оновити", "en": "Refresh", "zh": "刷新", "hi": "रीफ्रेश करें", "es": "Actualizar", "fr": "Actualiser", "ar": "تحديث", "pt": "Atualizar", "de": "Aktualisieren", "ja": "更新"},
+    "ui.stop": {"uk": "Стоп", "en": "Stop", "zh": "停止", "hi": "रोकें", "es": "Detener", "fr": "Arrêter", "ar": "إيقاف", "pt": "Parar", "de": "Stopp", "ja": "停止"},
+    "ui.start": {"uk": "Запуск", "en": "Start", "zh": "启动", "hi": "शुरू करें", "es": "Iniciar", "fr": "Démarrer", "ar": "تشغيل", "pt": "Iniciar", "de": "Start", "ja": "開始"},
+    "ui.restart": {"uk": "Перезапустити", "en": "Restart", "zh": "重启", "hi": "पुनरारंभ", "es": "Reiniciar", "fr": "Redémarrer", "ar": "إعادة تشغيل", "pt": "Reiniciar", "de": "Neustart", "ja": "再起動"},
+    "ui.remove": {"uk": "Прибрати", "en": "Remove", "zh": "移除", "hi": "हटाएँ", "es": "Quitar", "fr": "Retirer", "ar": "إزالة", "pt": "Remover", "de": "Entfernen", "ja": "削除"},
+    "ui.download": {"uk": "Завантажити", "en": "Download", "zh": "下载", "hi": "डाउनलोड करें", "es": "Descargar", "fr": "Télécharger", "ar": "تنزيل", "pt": "Baixar", "de": "Herunterladen", "ja": "ダウンロード"},
+    "ui.status": {"uk": "Статус", "en": "Status", "zh": "状态", "hi": "स्थिति", "es": "Estado", "fr": "Statut", "ar": "الحالة", "pt": "Status", "de": "Status", "ja": "状態"},
+    "ui.name": {"uk": "Назва", "en": "Name", "zh": "名称", "hi": "नाम", "es": "Nombre", "fr": "Nom", "ar": "الاسم", "pt": "Nome", "de": "Name", "ja": "名前"},
+    "ui.desc": {"uk": "Опис", "en": "Description", "zh": "描述", "hi": "विवरण", "es": "Descripción", "fr": "Description", "ar": "الوصف", "pt": "Descrição", "de": "Beschreibung", "ja": "説明"},
+    "ui.details": {"uk": "деталі", "en": "details", "zh": "详情", "hi": "विवरण", "es": "detalles", "fr": "détails", "ar": "التفاصيل", "pt": "detalhes", "de": "Details", "ja": "詳細"},
+    "ui.confirm": {"uk": "Підтвердити", "en": "Confirm", "zh": "确认", "hi": "पुष्टि करें", "es": "Confirmar", "fr": "Confirmer", "ar": "تأكيد", "pt": "Confirmar", "de": "Bestätigen", "ja": "確認"},
+    "ui.error": {"uk": "Помилка", "en": "Error", "zh": "错误", "hi": "त्रुटि", "es": "Error", "fr": "Erreur", "ar": "خطأ", "pt": "Erro", "de": "Fehler", "ja": "エラー"},
+    "ui.saved": {"uk": "Збережено", "en": "Saved", "zh": "已保存", "hi": "सहेजा गया", "es": "Guardado", "fr": "Enregistré", "ar": "تم الحفظ", "pt": "Salvo", "de": "Gespeichert", "ja": "保存済み"},
+    "ui.loading": {"uk": "Завантаження…", "en": "Loading…", "zh": "加载中…", "hi": "लोड हो रहा है…", "es": "Cargando…", "fr": "Chargement…", "ar": "جارٍ التحميل…", "pt": "Carregando…", "de": "Wird geladen…", "ja": "読み込み中…"},
+    "ui.empty": {"uk": "Порожньо", "en": "Empty", "zh": "空", "hi": "खाली", "es": "Vacío", "fr": "Vide", "ar": "فارغ", "pt": "Vazio", "de": "Leer", "ja": "空"},
+    "ui.actions": {"uk": "Дії", "en": "Actions", "zh": "操作", "hi": "क्रियाएँ", "es": "Acciones", "fr": "Actions", "ar": "إجراءات", "pt": "Ações", "de": "Aktionen", "ja": "操作"},
+    "ui.optional": {"uk": "необов'язково", "en": "optional", "zh": "可选", "hi": "वैकल्पिक", "es": "opcional", "fr": "facultatif", "ar": "اختياري", "pt": "opcional", "de": "optional", "ja": "任意"},
+    "ui.required": {"uk": "обов'язково", "en": "required", "zh": "必填", "hi": "आवश्यक", "es": "obligatorio", "fr": "obligatoire", "ar": "مطلوب", "pt": "obrigatório", "de": "erforderlich", "ja": "必須"},
+    "ui.never": {"uk": "ніколи", "en": "never", "zh": "从不", "hi": "कभी नहीं", "es": "nunca", "fr": "jamais", "ar": "أبدًا", "pt": "nunca", "de": "nie", "ja": "しない"},
+    "unit.b": {"uk": "Б", "en": "B", "zh": "B", "hi": "B", "es": "B", "fr": "o", "ar": "ب", "pt": "B", "de": "B", "ja": "B"},
+    "unit.kb": {"uk": "КБ", "en": "KB", "zh": "KB", "hi": "केबी", "es": "KB", "fr": "Ko", "ar": "ك.ب", "pt": "KB", "de": "KB", "ja": "KB"},
+    "unit.mb": {"uk": "МБ", "en": "MB", "zh": "MB", "hi": "एमबी", "es": "MB", "fr": "Mo", "ar": "م.ب", "pt": "MB", "de": "MB", "ja": "MB"},
+    "unit.gb": {"uk": "ГБ", "en": "GB", "zh": "GB", "hi": "जीबी", "es": "GB", "fr": "Go", "ar": "غ.ب", "pt": "GB", "de": "GB", "ja": "GB"},
+    "unit.tb": {"uk": "ТБ", "en": "TB", "zh": "TB", "hi": "टीबी", "es": "TB", "fr": "To", "ar": "ت.ب", "pt": "TB", "de": "TB", "ja": "TB"},
+    "time.d": {"uk": "д", "en": "d", "zh": "天", "hi": "दिन", "es": "d", "fr": "j", "ar": "يوم", "pt": "d", "de": "T", "ja": "日"},
+    "time.h": {"uk": "год", "en": "h", "zh": "小时", "hi": "घंटे", "es": "h", "fr": "h", "ar": "ساعة", "pt": "h", "de": "Std.", "ja": "時間"},
+    "time.m": {"uk": "хв", "en": "m", "zh": "分钟", "hi": "मिनट", "es": "min", "fr": "min", "ar": "دقيقة", "pt": "min", "de": "Min.", "ja": "分"},
+    "time.sec": {"uk": "с", "en": "s", "zh": "秒", "hi": "सेकंड", "es": "s", "fr": "s", "ar": "ثانية", "pt": "s", "de": "Sek.", "ja": "秒"},
+    "time.d_h": {"uk": "{d} д {h} год", "en": "{d}d {h}h", "zh": "{d} 天 {h} 小时", "hi": "{d} दिन {h} घंटे", "es": "{d}d {h}h", "fr": "{d} j {h} h", "ar": "{d} يوم {h} ساعة", "pt": "{d}d {h}h", "de": "{d} T {h} Std.", "ja": "{d}日 {h}時間"},
+    "time.h_m": {"uk": "{h} год {m} хв", "en": "{h}h {m}m", "zh": "{h} 小时 {m} 分钟", "hi": "{h} घंटे {m} मिनट", "es": "{h}h {m}min", "fr": "{h} h {m} min", "ar": "{h} ساعة {m} دقيقة", "pt": "{h}h {m}min", "de": "{h} Std. {m} Min.", "ja": "{h}時間 {m}分"},
+    "time.m_only": {"uk": "{m} хв", "en": "{m}m", "zh": "{m} 分钟", "hi": "{m} मिनट", "es": "{m}min", "fr": "{m} min", "ar": "{m} دقيقة", "pt": "{m}min", "de": "{m} Min.", "ja": "{m}分"},
+    "svc.group.panel": {"uk": "Панель керування", "en": "Control panel", "zh": "控制面板", "hi": "नियंत्रण कक्ष", "es": "Panel de control", "fr": "Panneau de contrôle", "ar": "لوحة التحكم", "pt": "Painel de controle", "de": "Bedienfeld", "ja": "制御パネル"},
+    "svc.group.ai": {"uk": "ШІ", "en": "AI", "zh": "AI", "hi": "एआई", "es": "IA", "fr": "IA", "ar": "الذكاء الاصطناعي", "pt": "IA", "de": "KI", "ja": "AI"},
+    "svc.group.mon": {"uk": "Моніторинг", "en": "Monitoring", "zh": "监控", "hi": "मॉनिटरिंग", "es": "Monitoreo", "fr": "Surveillance", "ar": "المراقبة", "pt": "Monitoramento", "de": "Überwachung", "ja": "モニタリング"},
+    "svc.cockpit.desc": {"uk": "Система, диски, сервіси, оновлення", "en": "System, disks, services, updates", "zh": "系统、磁盘、服务、更新", "hi": "सिस्टम, डिस्क, सेवाएँ, अपडेट", "es": "Sistema, discos, servicios, actualizaciones", "fr": "Système, disques, services, mises à jour", "ar": "النظام والأقراص والخدمات والتحديثات", "pt": "Sistema, discos, serviços, atualizações", "de": "System, Festplatten, Dienste, Updates", "ja": "システム、ディスク、サービス、更新"},
+    "svc.dockge.desc": {"uk": "Docker-стеки", "en": "Docker stacks", "zh": "Docker 堆栈", "hi": "Docker स्टैक", "es": "Stacks de Docker", "fr": "Stacks Docker", "ar": "حزم Docker", "pt": "Stacks Docker", "de": "Docker-Stacks", "ja": "Dockerスタック"},
+    "svc.openwebui.desc": {"uk": "Чат з локальними моделями", "en": "Chat with local models", "zh": "与本地模型聊天", "hi": "स्थानीय मॉडलों से चैट", "es": "Chat con modelos locales", "fr": "Chat avec modèles locaux", "ar": "الدردشة مع النماذج المحلية", "pt": "Chat com modelos locais", "de": "Chat mit lokalen Modellen", "ja": "ローカルモデルとのチャット"},
+    "svc.homepage.desc": {"uk": "Дашборд сервісів", "en": "Services dashboard", "zh": "服务仪表板", "hi": "सेवाओं का डैशबोर्ड", "es": "Panel de servicios", "fr": "Tableau de bord des services", "ar": "لوحة خدمات", "pt": "Painel de serviços", "de": "Dienst-Dashboard", "ja": "サービスダッシュボード"},
+    "svc.cloudbeaver.desc": {"uk": "Керування базами даних", "en": "Database management", "zh": "数据库管理", "hi": "डेटाबेस प्रबंधन", "es": "Gestión de bases de datos", "fr": "Gestion de bases de données", "ar": "إدارة قواعد البيانات", "pt": "Gerenciamento de bancos de dados", "de": "Datenbankverwaltung", "ja": "データベース管理"},
+    "svc.adguard.desc": {"uk": "DNS, блокування реклами", "en": "DNS, ad blocking", "zh": "DNS、广告拦截", "hi": "DNS, विज्ञापन अवरोधन", "es": "DNS, bloqueo de anuncios", "fr": "DNS, blocage de publicité", "ar": "DNS وحجب الإعلانات", "pt": "DNS, bloqueio de anúncios", "de": "DNS, Werbeblockierung", "ja": "DNS、広告ブロック"},
+    "svc.glances.desc": {"uk": "CPU/RAM/GPU/мережа", "en": "CPU/RAM/GPU/network", "zh": "CPU/RAM/GPU/网络", "hi": "CPU/RAM/GPU/नेटवर्क", "es": "CPU/RAM/GPU/red", "fr": "CPU/RAM/GPU/réseau", "ar": "المعالج/الذاكرة/الرسومات/الشبكة", "pt": "CPU/RAM/GPU/rede", "de": "CPU/RAM/GPU/Netzwerk", "ja": "CPU/RAM/GPU/ネットワーク"},
+    "svc.ollama.desc": {"uk": "OpenAI-сумісний API", "en": "OpenAI-compatible API", "zh": "OpenAI 兼容 API", "hi": "OpenAI-संगत API", "es": "API compatible con OpenAI", "fr": "API compatible OpenAI", "ar": "واجهة متوافقة مع OpenAI", "pt": "API compatível com OpenAI", "de": "OpenAI-kompatible API", "ja": "OpenAI互換API"},
+    "svc.localhub.desc": {"uk": "Ця панель", "en": "This panel", "zh": "本面板", "hi": "यह पैनल", "es": "Este panel", "fr": "Ce panneau", "ar": "هذه اللوحة", "pt": "Este painel", "de": "Dieses Panel", "ja": "このパネル"},
+    "login.for_ip": {"uk": "Вхід на сервер {ip}", "en": "Sign in to {ip}", "zh": "登录 {ip}", "hi": "{ip} में लॉगिन", "es": "Acceder a {ip}", "fr": "Connexion à {ip}", "ar": "تسجيل الدخول إلى {ip}", "pt": "Acessar {ip}", "de": "Anmeldung bei {ip}", "ja": "{ip} にログイン"},
+    "login.btn": {"uk": "Увійти", "en": "Sign in", "zh": "登录", "hi": "लॉगिन करें", "es": "Acceder", "fr": "Se connecter", "ar": "تسجيل الدخول", "pt": "Entrar", "de": "Anmelden", "ja": "ログイン"},
+    "login.locked": {"uk": "Заблоковано. Спроба через {m} хв.", "en": "Locked. Try again in {m} min.", "zh": "已锁定，{m} 分钟后再试。", "hi": "लॉक है। {m} मिनट में फिर कोशिश करें।", "es": "Bloqueado. Inténtalo en {m} min.", "fr": "Verrouillé. Réessayez dans {m} min.", "ar": "محظور. حاول بعد {m} دقيقة.", "pt": "Bloqueado. Tente em {m} min.", "de": "Gesperrt. Versuch in {m} Min.", "ja": "ロック中。{m}分後に再試行。"},
+    "dash.sub": {"uk": "Стан сервера, сервісів і безпеки. Наведений на плитку — опис.", "en": "Server, services and security status. Hover a tile for details.", "zh": "服务器、服务和安全状态。悬停磁贴可查看说明。", "hi": "सर्वर, सेवाएँ और सुरक्षा की स्थिति। विवरण के लिए टाइल पर होवर करें।", "es": "Estado del servidor, servicios y seguridad. Pasa el cursor por una tarjeta para ver detalles.", "fr": "État du serveur, des services et de la sécurité. Survolez une tuile pour le détail.", "ar": "حالة الخادم والخدمات والأمان. مرّر على البلاطة لعرض التفاصيل.", "pt": "Estado do servidor, serviços e segurança. Passe o mouse no cartão para detalhes.", "de": "Zustand von Server, Diensten und Sicherheit. Für Details auf die Kachel zeigen.", "ja": "サーバー・サービス・セキュリティの状態。タイルにカーソルを合わせると説明。"},
+    "dash.load1_n_one": {"uk": "Load 1 хв / {n} ядро", "en": "Load 1m / {n} core", "zh": "1 分钟负载 / {n} 核", "hi": "1 मिनट लोड / {n} कोर", "es": "Carga 1 min / {n} núcleo", "fr": "Charge 1 min / {n} cœur", "ar": "حمل دقيقة / {n} نواة", "pt": "Carga 1 min / {n} núcleo", "de": "Load 1 Min. / {n} Kern", "ja": "1分負荷 / {n}コア"},
+    "dash.load1_n_few": {"uk": "Load 1 хв / {n} ядра", "en": "Load 1m / {n} cores", "zh": "1 分钟负载 / {n} 核", "hi": "1 मिनट लोड / {n} कोर", "es": "Carga 1 min / {n} núcleos", "fr": "Charge 1 min / {n} cœurs", "ar": "حمل دقيقة / {n} أنوية", "pt": "Carga 1 min / {n} núcleos", "de": "Load 1 Min. / {n} Kerne", "ja": "1分負荷 / {n}コア"},
+    "dash.load1_n_many": {"uk": "Load 1 хв / {n} ядер", "en": "Load 1m / {n} cores", "zh": "1 分钟负载 / {n} 核", "hi": "1 मिनट लोड / {n} कोर", "es": "Carga 1 min / {n} núcleos", "fr": "Charge 1 min / {n} cœurs", "ar": "حمل دقيقة / {n} نواة", "pt": "Carga 1 min / {n} núcleos", "de": "Load 1 Min. / {n} Kerne", "ja": "1分負荷 / {n}コア"},
+    "dash.load1_n_other": {"uk": "Load 1 хв / {n} ядер", "en": "Load 1m / {n} cores", "zh": "1 分钟负载 / {n} 核", "hi": "1 मिनट लोड / {n} कोर", "es": "Carga 1 min / {n} núcleos", "fr": "Charge 1 min / {n} cœurs", "ar": "حمل دقيقة / {n} نواة", "pt": "Carga 1 min / {n} núcleos", "de": "Load 1 Min. / {n} Kerne", "ja": "1分負荷 / {n}コア"},
+    "dash.ram": {"uk": "RAM {u}/{t} МБ", "en": "RAM {u}/{t} MB", "zh": "RAM {u}/{t} MB", "hi": "RAM {u}/{t} MB", "es": "RAM {u}/{t} MB", "fr": "RAM {u}/{t} Mo", "ar": "RAM {u}/{t} م.ب", "pt": "RAM {u}/{t} MB", "de": "RAM {u}/{t} MB", "ja": "RAM {u}/{t} MB"},
+    "dash.gpu_na": {"uk": "недоступний", "en": "unavailable", "zh": "不可用", "hi": "अनुपलब्ध", "es": "no disponible", "fr": "indisponible", "ar": "غير متاح", "pt": "indisponível", "de": "nicht verfügbar", "ja": "利用不可"},
+    "dash.models": {"uk": "Моделей Ollama", "en": "Ollama models", "zh": "Ollama 模型", "hi": "Ollama मॉडल", "es": "Modelos de Ollama", "fr": "Modèles Ollama", "ar": "نماذج Ollama", "pt": "Modelos Ollama", "de": "Ollama-Modelle", "ja": "Ollamaモデル"},
+    "dash.ssh_fail": {"uk": "Невдалих SSH за 24 год", "en": "Failed SSH in 24h", "zh": "24 小时内 SSH 失败", "hi": "24 घंटे में असफल SSH", "es": "SSH fallidos en 24 h", "fr": "SSH échoués en 24 h", "ar": "فشل SSH خلال 24 ساعة", "pt": "SSH falhados em 24 h", "de": "Fehlgeschlagene SSH in 24 Std", "ja": "24時間のSSH失敗"},
+    "dash.uptime_l": {"uk": "Аптайм сервера", "en": "Server uptime", "zh": "服务器运行时间", "hi": "सर्वर अपटाइम", "es": "Tiempo activo del servidor", "fr": "Disponibilité du serveur", "ar": "مدة تشغيل الخادم", "pt": "Uptime do servidor", "de": "Server-Uptime", "ja": "サーバーアップタイム"},
+    "dash.th_container": {"uk": "Контейнер", "en": "Container", "zh": "容器", "hi": "कंटेनर", "es": "Contenedor", "fr": "Conteneur", "ar": "الحاوية", "pt": "Contêiner", "de": "Container", "ja": "コンテナ"},
+    "dash.docker_h": {"uk": "Docker-контейнери", "en": "Docker containers", "zh": "Docker 容器", "hi": "Docker कंटेनर", "es": "Contenedores Docker", "fr": "Conteneurs Docker", "ar": "حاويات Docker", "pt": "Contêineres Docker", "de": "Docker-Container", "ja": "Dockerコンテナ"},
+    "dash.docker_tip": {"uk": "Перезапуск дозволений лише для сервісів із білого списку. Системні сервіси (ollama, ssh) — через Cockpit -> Services.", "en": "Restart is allowed only for whitelisted services. System services (ollama, ssh) — via Cockpit -> Services.", "zh": "仅允许重启白名单中的服务。系统服务（ollama、ssh）请通过 Cockpit -> Services。", "hi": "रीस्टार्ट केवल व्हाइटलिस्ट सेवाओं के लिए। सिस्टम सेवाएँ (ollama, ssh) — Cockpit -> Services से।", "es": "El reinicio solo está permitido para servicios de la lista blanca. Servicios del sistema (ollama, ssh) — vía Cockpit -> Services.", "fr": "Le redémarrage n'est autorisé que pour les services de la liste blanche. Services système (ollama, ssh) — via Cockpit -> Services.", "ar": "إعادة التشغيل مسموحة فقط لخدمات القائمة المسموحة. خدمات النظام (ollama, ssh) — عبر Cockpit -> Services.", "pt": "A reinicialização é permitida apenas para serviços da lista branca. Serviços do sistema (ollama, ssh) — via Cockpit -> Services.", "de": "Neustart nur für Dienste der Whitelist. Systemdienste (ollama, ssh) — über Cockpit -> Services.", "ja": "再起動はホワイトリストのサービスのみ許可。システムサービス（ollama、ssh）はCockpit -> Servicesから。"},
+    "dash.docker_na": {"uk": "docker недоступний", "en": "docker unavailable", "zh": "docker 不可用", "hi": "docker अनुपलब्ध", "es": "docker no disponible", "fr": "docker indisponible", "ar": "docker غير متاح", "pt": "docker indisponível", "de": "docker nicht verfügbar", "ja": "docker 利用不可"},
+    "dash.manage_models": {"uk": "Керувати моделями", "en": "Manage models", "zh": "管理模型", "hi": "मॉडल प्रबंधित करें", "es": "Gestionar modelos", "fr": "Gérer les modèles", "ar": "إدارة النماذج", "pt": "Gerenciar modelos", "de": "Modelle verwalten", "ja": "モデルを管理"},
+    "dash.models_n": {"uk": "Моделей Ollama:", "en": "Ollama models:", "zh": "Ollama 模型：", "hi": "Ollama मॉडल:", "es": "Modelos de Ollama:", "fr": "Modèles Ollama :", "ar": "نماذج Ollama:", "pt": "Modelos Ollama:", "de": "Ollama-Modelle:", "ja": "Ollamaモデル:"},
+    "sys.load_title": {"uk": "Навантаження CPU", "en": "CPU load", "zh": "CPU 负载", "hi": "CPU लोड", "es": "Carga de CPU", "fr": "Charge CPU", "ar": "حمل المعالج", "pt": "Carga de CPU", "de": "CPU-Last", "ja": "CPU負荷"},
+    "sys.load_sub": {"uk": "Load average, по-ядерний % і топ-10 процесів за CPU", "en": "Load average, per-core % and top-10 processes by CPU", "zh": "平均负载、单核百分比和 CPU 占用前 10 的进程", "hi": "लोड औसत, प्रति-कोर % और CPU के टॉप-10 प्रक्रियाएँ", "es": "Carga media, % por núcleo y top-10 de procesos por CPU", "fr": "Charge moyenne, % par cœur et top 10 des processus CPU", "ar": "متوسط الحمل والنسبة لكل نواة وأفضل 10 عمليات", "pt": "Carga média, % por núcleo e top-10 de processos por CPU", "de": "Load-Durchschnitt, %-Anteil je Kern und Top-10-Prozesse", "ja": "ロードアベレージ、コア別%、CPU使用率トップ10"},
+    "sys.cpu_top": {"uk": "Топ-10 процесів за CPU", "en": "Top-10 processes by CPU", "zh": "CPU 占用前 10 的进程", "hi": "CPU के टॉप-10 प्रक्रियाएँ", "es": "Top-10 de procesos por CPU", "fr": "Top 10 des processus CPU", "ar": "أفضل 10 عمليات للمعالج", "pt": "Top-10 de processos por CPU", "de": "Top-10-Prozesse nach CPU", "ja": "CPU使用トップ10プロセス"},
+    "sys.ps_na": {"uk": "Дані ps недоступні.", "en": "ps data unavailable.", "zh": "ps 数据不可用。", "hi": "ps डेटा अनुपलब्ध।", "es": "Datos de ps no disponibles.", "fr": "Données ps indisponibles.", "ar": "بيانات ps غير متوفرة.", "pt": "Dados do ps indisponíveis.", "de": "ps-Daten nicht verfügbar.", "ja": "psデータを取得できません。"},
+    "sys.ps_none": {"uk": "Немає даних про процеси.", "en": "No process data.", "zh": "没有进程数据。", "hi": "कोई प्रक्रिया डेटा नहीं।", "es": "Sin datos de procesos.", "fr": "Aucune donnée de processus.", "ar": "لا توجد بيانات عن العمليات.", "pt": "Sem dados de processos.", "de": "Keine Prozessdaten.", "ja": "プロセスデータがありません。"},
+    "sys.th_user": {"uk": "Користувач", "en": "User", "zh": "用户", "hi": "उपयोगकर्ता", "es": "Usuario", "fr": "Utilisateur", "ar": "المستخدم", "pt": "Usuário", "de": "Benutzer", "ja": "ユーザー"},
+    "sys.th_rss": {"uk": "RSS, КБ", "en": "RSS, KB", "zh": "RSS（KB）", "hi": "RSS, केबी", "es": "RSS, KB", "fr": "RSS, Ko", "ar": "RSS، ك.ب", "pt": "RSS, KB", "de": "RSS, KB", "ja": "RSS（KB）"},
+    "sys.th_cmd": {"uk": "Команда", "en": "Command", "zh": "命令", "hi": "कमांड", "es": "Comando", "fr": "Commande", "ar": "الأمر", "pt": "Comando", "de": "Befehl", "ja": "コマンド"},
+    "sys.ps_parse_err": {"uk": "Не вдалося розібрати вивід ps: {ex}", "en": "Could not parse ps output: {ex}", "zh": "无法解析 ps 输出：{ex}", "hi": "ps आउटपुट पार्स नहीं हुआ: {ex}", "es": "No se pudo analizar la salida de ps: {ex}", "fr": "Impossible d'analyser la sortie ps : {ex}", "ar": "تعذر تحليل مخرجات ps: {ex}", "pt": "Não foi possível analisar a saída do ps: {ex}", "de": "ps-Ausgabe nicht auswertbar: {ex}", "ja": "ps出力を解析できません：{ex}"},
+    "sys.cores_h": {"uk": "По-ядерний % (інтервал 0.5 с)", "en": "Per-core % (0.5 s interval)", "zh": "单核百分比（0.5 秒间隔）", "hi": "प्रति-कोर % (0.5 सेकंड अंतराल)", "es": "% por núcleo (intervalo 0,5 s)", "fr": "% par cœur (intervalle 0,5 s)", "ar": "النسبة لكل نواة (فاصل 0.5 ث)", "pt": "% por núcleo (intervalo 0,5 s)", "de": "% je Kern (Intervall 0,5 s)", "ja": "コア別%（0.5秒間隔）"},
+    "sys.procstat_na": {"uk": "/proc/stat недоступний.", "en": "/proc/stat unavailable.", "zh": "/proc/stat 不可用。", "hi": "/proc/stat अनुपलब्ध।", "es": "/proc/stat no disponible.", "fr": "/proc/stat indisponible.", "ar": "/proc/stat غير متاح.", "pt": "/proc/stat indisponível.", "de": "/proc/stat nicht verfügbar.", "ja": "/proc/stat を取得できません。"},
+    "sys.cores_err": {"uk": "По-ядерне навантаження недоступне: {ex}", "en": "Per-core load unavailable: {ex}", "zh": "单核负载不可用：{ex}", "hi": "प्रति-कोर लोड अनुपलब्ध: {ex}", "es": "Carga por núcleo no disponible: {ex}", "fr": "Charge par cœur indisponible : {ex}", "ar": "حمل كل نواة غير متاح: {ex}", "pt": "Carga por núcleo indisponível: {ex}", "de": "Last je Kern nicht verfügbar: {ex}", "ja": "コア別負荷を取得できません：{ex}"},
+    "sys.load_na": {"uk": "Load average недоступний на цій платформі.", "en": "Load average unavailable on this platform.", "zh": "此平台不支持 load average。", "hi": "इस प्लेटफ़ॉर्म पर load average अनुपलब्ध।", "es": "Load average no disponible en esta plataforma.", "fr": "Load average indisponible sur cette plateforme.", "ar": "متوسط الحمل غير متاح على هذه المنصة.", "pt": "Load average indisponível nesta plataforma.", "de": "Load average auf dieser Plattform nicht verfügbar.", "ja": "このプラットフォームではロードアベレージを取得できません。"},
+    "sys.load_1m": {"uk": "Load 1 хв", "en": "Load 1m", "zh": "1 分钟负载", "hi": "1 मिनट लोड", "es": "Carga 1 min", "fr": "Charge 1 min", "ar": "حمل دقيقة", "pt": "Carga 1 min", "de": "Load 1 Min.", "ja": "1分負荷"},
+    "sys.load_5m": {"uk": "Load 5 хв", "en": "Load 5m", "zh": "5 分钟负载", "hi": "5 मिनट लोड", "es": "Carga 5 min", "fr": "Charge 5 min", "ar": "حمل 5 دقائق", "pt": "Carga 5 min", "de": "Load 5 Min.", "ja": "5分負荷"},
+    "sys.load_15m": {"uk": "Load 15 хв", "en": "Load 15m", "zh": "15 分钟负载", "hi": "15 मिनट लोड", "es": "Carga 15 min", "fr": "Charge 15 min", "ar": "حمل 15 دقيقة", "pt": "Carga 15 min", "de": "Load 15 Min.", "ja": "15分負荷"},
+    "sys.gather_err": {"uk": "Не вдалося зібрати дані: {ex}", "en": "Failed to gather data: {ex}", "zh": "数据收集失败：{ex}", "hi": "डेटा एकत्र करने में विफल: {ex}", "es": "No se pudieron recopilar los datos: {ex}", "fr": "Échec de la collecte des données : {ex}", "ar": "فشل جمع البيانات: {ex}", "pt": "Falha ao coletar dados: {ex}", "de": "Datenabruf fehlgeschlagen: {ex}", "ja": "データ収集に失敗しました：{ex}"},
+    "sys.mem_title": {"uk": "Оперативна пам'ять", "en": "Memory", "zh": "内存", "hi": "मेमोरी", "es": "Memoria", "fr": "Mémoire vive", "ar": "الذاكرة", "pt": "Memória", "de": "Arbeitsspeicher", "ja": "メモリ"},
+    "sys.mem_sub": {"uk": "RAM, swap і топ-10 процесів за пам'яттю", "en": "RAM, swap and top-10 processes by memory", "zh": "RAM、swap 和内存占用前 10 的进程", "hi": "RAM, swap और मेमोरी के टॉप-10 प्रक्रियाएँ", "es": "RAM, swap y top-10 de procesos por memoria", "fr": "RAM, swap et top 10 des processus par mémoire", "ar": "الذاكرة والتبديل وأفضل 10 عمليات بالذاكرة", "pt": "RAM, swap e top-10 de processos por memória", "de": "RAM, Swap und Top-10-Prozesse nach Speicher", "ja": "RAM・スワップ・メモリ使用トップ10"},
+    "sys.mem_total": {"uk": "Всього", "en": "Total", "zh": "总计", "hi": "कुल", "es": "Total", "fr": "Total", "ar": "الإجمالي", "pt": "Total", "de": "Gesamt", "ja": "合計"},
+    "sys.mem_used": {"uk": "Зайнято (Total − Available)", "en": "Used (Total − Available)", "zh": "已用（Total − Available）", "hi": "उपयोग (Total − Available)", "es": "Usado (Total − Disponible)", "fr": "Utilisé (Total − Disponible)", "ar": "مستخدم (الإجمالي − المتاح)", "pt": "Usado (Total − Disponível)", "de": "Belegt (Gesamt − Verfügbar)", "ja": "使用中（合計 − 空き）"},
+    "sys.mem_free": {"uk": "Вільно (MemFree)", "en": "Free (MemFree)", "zh": "空闲（MemFree）", "hi": "खाली (MemFree)", "es": "Libre (MemFree)", "fr": "Libre (MemFree)", "ar": "حر (MemFree)", "pt": "Livre (MemFree)", "de": "Frei (MemFree)", "ja": "空き（MemFree）"},
+    "sys.mem_buffers": {"uk": "Буфери", "en": "Buffers", "zh": "缓冲区", "hi": "बफ़र", "es": "Búferes", "fr": "Buffers", "ar": "المخازن", "pt": "Buffers", "de": "Puffer", "ja": "バッファ"},
+    "sys.mem_cached": {"uk": "Кеш", "en": "Cache", "zh": "缓存", "hi": "कैश", "es": "Caché", "fr": "Cache", "ar": "ذاكرة التخزين المؤقت", "pt": "Cache", "de": "Cache", "ja": "キャッシュ"},
+    "sys.mem_swap_total": {"uk": "Swap всього", "en": "Swap total", "zh": "swap 总计", "hi": "कुल swap", "es": "Swap total", "fr": "Swap total", "ar": "إجمالي الـswap", "pt": "Swap total", "de": "Swap gesamt", "ja": "スワップ合計"},
+    "sys.mem_swap_free": {"uk": "Swap вільно", "en": "Swap free", "zh": "swap 空闲", "hi": "swap खाली", "es": "Swap libre", "fr": "Swap libre", "ar": "swap حر", "pt": "Swap livre", "de": "Swap frei", "ja": "スワップ空き"},
+    "sys.mem_used2": {"uk": "Зайнято", "en": "Used", "zh": "已用", "hi": "उपयोग में", "es": "Usado", "fr": "Utilisé", "ar": "مستخدم", "pt": "Usado", "de": "Belegt", "ja": "使用中"},
+    "sys.mem_na": {"uk": "Статистика пам'яті недоступна на цій платформі.", "en": "Memory statistics unavailable on this platform.", "zh": "此平台不支持内存统计。", "hi": "इस प्लेटफ़ॉर्म पर मेमोरी आँकड़े अनुपलब्ध।", "es": "Estadísticas de memoria no disponibles en esta plataforma.", "fr": "Statistiques mémoire indisponibles sur cette plateforme.", "ar": "إحصاءات الذاكرة غير متاحة على هذه المنصة.", "pt": "Estatísticas de memória indisponíveis nesta plataforma.", "de": "Speicherstatistiken auf dieser Plattform nicht verfügbar.", "ja": "このプラットフォームではメモリ統計を取得できません。"},
+    "sys.ram_top": {"uk": "Топ-10 процесів за RAM", "en": "Top-10 processes by RAM", "zh": "内存占用前 10 的进程", "hi": "RAM के टॉप-10 प्रक्रियाएँ", "es": "Top-10 de procesos por RAM", "fr": "Top 10 des processus par RAM", "ar": "أفضل 10 عمليات بالذاكرة", "pt": "Top-10 de processos por RAM", "de": "Top-10-Prozesse nach RAM", "ja": "メモリ使用トップ10プロセス"},
+    "sys.mem_page": {"uk": "Пам'ять", "en": "Memory", "zh": "内存", "hi": "मेमोरी", "es": "Memoria", "fr": "Mémoire", "ar": "الذاكرة", "pt": "Memória", "de": "Speicher", "ja": "メモリ"},
+    "sys.gpu_title": {"uk": "GPU", "en": "GPU", "zh": "GPU", "hi": "GPU", "es": "GPU", "fr": "GPU", "ar": "وحدة معالجة الرسومات", "pt": "GPU", "de": "GPU", "ja": "GPU"},
+    "sys.gpu_sub": {"uk": "nvidia-smi, compute-процеси та завантажені моделі Ollama", "en": "nvidia-smi, compute processes and loaded Ollama models", "zh": "nvidia-smi、计算进程和已加载的 Ollama 模型", "hi": "nvidia-smi, कंप्यूट प्रक्रियाएँ और लोड किए गए Ollama मॉडल", "es": "nvidia-smi, procesos de cómputo y modelos de Ollama cargados", "fr": "nvidia-smi, processus de calcul et modèles Ollama chargés", "ar": "nvidia-smi وعمليات الحساب ونماذج Ollama المحمّلة", "pt": "nvidia-smi, processos de computação e modelos Ollama carregados", "de": "nvidia-smi, Compute-Prozesse und geladene Ollama-Modelle", "ja": "nvidia-smi、計算プロセス、ロード済みOllamaモデル"},
+    "sys.gpu_na_drv": {"uk": "nvidia-smi недоступний — GPU не знайдено або драйвер відсутній.", "en": "nvidia-smi unavailable — no GPU found or driver missing.", "zh": "nvidia-smi 不可用——未找到 GPU 或缺少驱动。", "hi": "nvidia-smi अनुपलब्ध — GPU नहीं मिला या ड्राइवर गायब।", "es": "nvidia-smi no disponible — sin GPU o sin controlador.", "fr": "nvidia-smi indisponible — aucun GPU trouvé ou pilote manquant.", "ar": "nvidia-smi غير متاح — لم يتم العثور على وحدة معالجة رسومات أو التعريف مفقود.", "pt": "nvidia-smi indisponível — nenhuma GPU encontrada ou driver ausente.", "de": "nvidia-smi nicht verfügbar — keine GPU gefunden oder Treiber fehlt.", "ja": "nvidia-smi を取得できません — GPUが見つからないかドライバーがありません。"},
+    "sys.th_proc": {"uk": "Процес", "en": "Process", "zh": "进程", "hi": "प्रक्रिया", "es": "Proceso", "fr": "Processus", "ar": "العملية", "pt": "Processo", "de": "Prozess", "ja": "プロセス"},
+    "sys.th_vram": {"uk": "VRAM", "en": "VRAM", "zh": "显存", "hi": "VRAM", "es": "VRAM", "fr": "VRAM", "ar": "ذاكرة العرض", "pt": "VRAM", "de": "VRAM", "ja": "VRAM"},
+    "sys.th_model": {"uk": "Модель", "en": "Model", "zh": "模型", "hi": "मॉडल", "es": "Modelo", "fr": "Modèle", "ar": "النموذج", "pt": "Modelo", "de": "Modell", "ja": "モデル"},
+    "sys.gpu_no_compute": {"uk": "Немає процесів, що використовують GPU для обчислень.", "en": "No processes using the GPU for compute.", "zh": "没有使用 GPU 进行计算的进程。", "hi": "GPU का उपयोग करने वाली कोई प्रक्रिया नहीं।", "es": "No hay procesos que usen la GPU para cómputo.", "fr": "Aucun processus n'utilise le GPU pour le calcul.", "ar": "لا توجد عمليات تستخدم وحدة معالجة الرسومات للحساب.", "pt": "Nenhum processo usando a GPU para computação.", "de": "Keine Prozesse, die die GPU für Berechnungen nutzen.", "ja": "GPUを計算に使用しているプロセスはありません。"},
+    "sys.gpu_compute_h": {"uk": "Compute-процеси", "en": "Compute processes", "zh": "计算进程", "hi": "कंप्यूट प्रक्रियाएँ", "es": "Procesos de cómputo", "fr": "Processus de calcul", "ar": "عمليات الحساب", "pt": "Processos de computação", "de": "Compute-Prozesse", "ja": "計算プロセス"},
+    "sys.gpu_models_h": {"uk": "Завантажені моделі Ollama (VRAM)", "en": "Loaded Ollama models (VRAM)", "zh": "已加载的 Ollama 模型（显存）", "hi": "लोड किए गए Ollama मॉडल (VRAM)", "es": "Modelos de Ollama cargados (VRAM)", "fr": "Modèles Ollama chargés (VRAM)", "ar": "نماذج Ollama المحمّلة (ذاكرة العرض)", "pt": "Modelos Ollama carregados (VRAM)", "de": "Geladene Ollama-Modelle (VRAM)", "ja": "ロード済みOllamaモデル（VRAM）"},
+    "sys.gpu_models_na": {"uk": "Немає завантажених моделей Ollama.", "en": "No loaded Ollama models.", "zh": "没有已加载的 Ollama 模型。", "hi": "कोई लोड किया Ollama मॉडल नहीं।", "es": "No hay modelos de Ollama cargados.", "fr": "Aucun modèle Ollama chargé.", "ar": "لا توجد نماذج Ollama محمّلة.", "pt": "Nenhum modelo Ollama carregado.", "de": "Keine geladenen Ollama-Modelle.", "ja": "ロード済みのOllamaモデルはありません。"},
+    "sys.uptime_sub": {"uk": "Час роботи, завантаження системи та перезавантаження", "en": "Uptime, system load and reboots", "zh": "运行时间、系统负载和重启", "hi": "अपटाइम, सिस्टम लोड और रीबूट", "es": "Tiempo activo, carga del sistema y reinicios", "fr": "Durée de fonctionnement, charge système et redémarrages", "ar": "مدة التشغيل وحمل النظام وإعادة التشغيل", "pt": "Tempo ativo, carga do sistema e reinicializações", "de": "Betriebszeit, Systemlast und Neustarts", "ja": "稼働時間・システム負荷・再起動"},
+    "sys.t_utc": {"uk": "Час UTC", "en": "UTC time", "zh": "UTC 时间", "hi": "UTC समय", "es": "Hora UTC", "fr": "Heure UTC", "ar": "التوقيت العالمي", "pt": "Hora UTC", "de": "UTC-Zeit", "ja": "UTC時刻"},
+    "sys.t_kyiv": {"uk": "Час (Київ)", "en": "Time (Kyiv)", "zh": "时间（基辅）", "hi": "समय (कीव)", "es": "Hora (Kiev)", "fr": "Heure (Kyiv)", "ar": "الوقت (كييف)", "pt": "Hora (Kiev)", "de": "Zeit (Kiew)", "ja": "時刻（キーウ）"},
+    "sys.uptime_l2": {"uk": "Аптайм", "en": "Uptime", "zh": "运行时间", "hi": "अपटाइम", "es": "Tiempo activo", "fr": "Disponibilité", "ar": "مدة التشغيل", "pt": "Uptime", "de": "Betriebszeit", "ja": "アップタイム"},
+    "sys.boot_l": {"uk": "Останнє завантаження (who -b)", "en": "Last boot (who -b)", "zh": "最近一次启动（who -b）", "hi": "अंतिम बूट (who -b)", "es": "Último arranque (who -b)", "fr": "Dernier démarrage (who -b)", "ar": "آخر إقلاع (who -b)", "pt": "Último boot (who -b)", "de": "Letzter Start (who -b)", "ja": "最終ブート（who -b）"},
+    "sys.last_na": {"uk": "Команда last недоступна.", "en": "last command unavailable.", "zh": "last 命令不可用。", "hi": "last कमांड अनुपलब्ध।", "es": "Comando last no disponible.", "fr": "Commande last indisponible.", "ar": "أمر last غير متاح.", "pt": "Comando last indisponível.", "de": "Befehl last nicht verfügbar.", "ja": "lastコマンドを取得できません。"},
+    "sys.reboots_h": {"uk": "Останні перезавантаження (last reboot)", "en": "Recent reboots (last reboot)", "zh": "最近的重新启动（last reboot）", "hi": "हाल के रीबूट (last reboot)", "es": "Reinicios recientes (last reboot)", "fr": "Redémarrages récents (last reboot)", "ar": "إعادة التشغيل الأخيرة (last reboot)", "pt": "Reinícios recentes (last reboot)", "de": "Letzte Neustarts (last reboot)", "ja": "最近の再起動（last reboot）"},
+    "sys.th_image": {"uk": "Образ", "en": "Image", "zh": "镜像", "hi": "इमेज", "es": "Imagen", "fr": "Image", "ar": "الصورة", "pt": "Imagem", "de": "Image", "ja": "イメージ"},
+    "sys.docker_sub": {"uk": "Контейнери, споживання ресурсів і займане місце", "en": "Containers, resource usage and disk space", "zh": "容器、资源占用和磁盘空间", "hi": "कंटेनर, संसाधन उपयोग और डिस्क स्थान", "es": "Contenedores, uso de recursos y espacio en disco", "fr": "Conteneurs, usage des ressources et espace disque", "ar": "الحاويات واستخدام الموارد والمساحة", "pt": "Contêineres, uso de recursos e espaço em disco", "de": "Container, Ressourcennutzung und Speicherplatz", "ja": "コンテナ・リソース使用量・ディスク容量"},
+    "sys.docker_na2": {"uk": "docker недоступний або контейнерів немає.", "en": "docker unavailable or no containers.", "zh": "docker 不可用或没有容器。", "hi": "docker अनुपलब्ध या कोई कंटेनर नहीं।", "es": "docker no disponible o sin contenedores.", "fr": "docker indisponible ou aucun conteneur.", "ar": "docker غير متاح أو لا توجد حاويات.", "pt": "docker indisponível ou sem contêineres.", "de": "docker nicht verfügbar oder keine Container.", "ja": "docker 利用不可またはコンテナがありません。"},
+    "sys.stats_na": {"uk": "docker stats недоступний.", "en": "docker stats unavailable.", "zh": "docker stats 不可用。", "hi": "docker stats अनुपलब्ध।", "es": "docker stats no disponible.", "fr": "docker stats indisponible.", "ar": "docker stats غير متاح.", "pt": "docker stats indisponível.", "de": "docker stats nicht verfügbar.", "ja": "docker stats を取得できません。"},
+    "sys.df_na": {"uk": "docker system df недоступний.", "en": "docker system df unavailable.", "zh": "docker system df 不可用。", "hi": "docker system df अनुपलब्ध।", "es": "docker system df no disponible.", "fr": "docker system df indisponible.", "ar": "docker system df غير متاح.", "pt": "docker system df indisponível.", "de": "docker system df nicht verfügbar.", "ja": "docker system df を取得できません。"}
+})
+
 NAMES = {"uk": "Українська", "en": "English", "zh": "中文", "hi": "हिन्दी", "es": "Español",
          "fr": "Français", "ar": "العربية", "pt": "Português", "de": "Deutsch", "ja": "日本語"}
 
@@ -170,3 +311,44 @@ def tr(key, lang=None):
 
 def is_rtl(lang=None):
     return (lang or _user_lang()) in RTL
+
+
+# ---- 0.2.21: реєстрація ключів модулями + множинна форма (CLDR) ----
+def register(prefix, table):
+    """Реєстрація ключів модуля: table = {ім'я_без_префікса: {lang: текст}}.
+    Модулі викликають і18n.register("mod", {...}) на рівні імпорту — конфліктів
+    у спільному i18n.py при паралельній роботі немає."""
+    for name, row in table.items():
+        T[f"{prefix}.{name}"] = row
+
+# категорії множини за CLDR (спрощено до вживаних у панелі)
+_PLURAL_RULES = {
+    "uk": lambda i: "one" if i % 10 == 1 and i % 100 != 11 else
+                    ("few" if 2 <= i % 10 <= 4 and not 12 <= i % 100 <= 14 else "many"),
+    "en": lambda i: "one" if i == 1 else "other",
+    "de": lambda i: "one" if i == 1 else "other",
+    "pt": lambda i: "one" if i == 1 else "other",
+    "es": lambda i: "one" if i == 1 else "other",
+    "hi": lambda i: "one" if i == 1 else "other",
+    "fr": lambda i: "one" if i in (0, 1) else "other",
+    "zh": lambda i: "other",
+    "ja": lambda i: "other",
+    "ar": lambda i: "zero" if i == 0 else "one" if i == 1 else "two" if i == 2 else
+                    ("few" if 3 <= i % 100 <= 10 else "many" if 11 <= i % 100 <= 99 else "other"),
+}
+
+def plural(n, key, lang=None):
+    """Множинна форма: plural(3, 'bugs.reports') -> T['bugs.reports_few'] (для uk).
+    Немає категорії-ключа — фолбек на _other, потім на сам ключ."""
+    lang = lang or _user_lang()
+    cat = _PLURAL_RULES.get(lang, _PLURAL_RULES["en"])(abs(int(n)))
+    row = T.get(f"{key}_{cat}")
+    if row is None:
+        row = T.get(f"{key}_other")
+    if row is None:
+        return key
+    return row.get(lang) or row["uk"]
+
+def dir_attr(lang=None):
+    """Атрибут напрямку письма для standalone-сторінок: ' dir=rtl' для арабської."""
+    return " dir='rtl'" if is_rtl(lang) else ""

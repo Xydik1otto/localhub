@@ -190,7 +190,7 @@ def run_cmd(cmd, timeout=15):
     try: return subprocess.check_output(cmd, text=True, timeout=timeout, stderr=subprocess.DEVNULL)
     except Exception: return ""
 
-def fmt_size(b): return f"{b/2**30:.1f} ГБ"
+def fmt_size(b): return f"{b/2**30:.1f} {_i18n.tr('unit.gb')}"
 
 DEFAULT_SERVICES = [
     {"name": "Cockpit", "url": f"https://{HOST_IP}:9090", "port": 9090, "group": "Панель керування", "desc": "Система, диски, сервіси, оновлення"},
@@ -356,6 +356,31 @@ _NAV_KEYS = {"/": "nav.dash", "/models": "nav.models", "/catalog": "nav.catalog"
              "/users": "nav.users", "/composer": "nav.composer", "/pwa": "nav.pwa",
              "/offsite": "nav.offsite", "/bugs": "nav.bugs", "/look": "nav.look"}
 
+# текстові значення у файлах даних (services.json тощо): відомі uk-рядки ->
+# ключі i18n; невідоме (користувацький текст) проходить без перекладу
+_TXT_KEYS = {
+    "Панель керування": "svc.group.panel", "ШІ": "svc.group.ai", "Моніторинг": "svc.group.mon",
+    "Система, диски, сервіси, оновлення": "svc.cockpit.desc", "Docker-стеки": "svc.dockge.desc",
+    "Чат з локальними моделями": "svc.openwebui.desc", "Дашборд сервісів": "svc.homepage.desc",
+    "Керування базами даних": "svc.cloudbeaver.desc", "DNS, блокування реклами": "svc.adguard.desc",
+    "CPU/RAM/GPU/мережа": "svc.glances.desc", "OpenAI-сумісний API": "svc.ollama.desc",
+    "Ця панель": "svc.localhub.desc",
+}
+
+def tr_maybe(v, lang=None):
+    """Значення з даних: переклад за відомим uk-рядком, інакше — як є."""
+    if not isinstance(v, str) or not v:
+        return v
+    key = _TXT_KEYS.get(v)
+    return _i18n.tr(key, lang) if key else v
+
+def nav_group_label(gname, lang=None):
+    """Заголовок розділу меню: відомі групи -> ключ i18n, інакше — як є."""
+    gkey = {"Головне": "nav.group_main", "ШІ-стек": "nav.group_ai",
+            "Оновлення і дані": "nav.group_data", "Доступ і безпека": "nav.group_access",
+            "Інфраструктура": "nav.group_infra", "Панель": "nav.group_panel"}.get(gname)
+    return _i18n.tr(gkey, lang) if gkey else gname
+
 LANGS_UI = lambda lang: "".join(f"<option value='{c}'{' selected' if c == lang else ''}>{_i18n.NAMES[c]}</option>"
                    for c in _i18n.SUPPORTED)
 
@@ -373,9 +398,10 @@ def _rel_state() -> dict:
 def _uptime_str() -> str:
     s = int(time.time() - PROCESS_T0)
     d, r = divmod(s, 86400); h, r = divmod(r, 3600); m = r // 60
-    if d: return f"{d} д {h} год"
-    if h: return f"{h} год {m} хв"
-    return f"{m} хв"
+    lang = _i18n._user_lang()
+    if d: return _i18n.tr("time.d_h", lang).format(d=d, h=h)
+    if h: return _i18n.tr("time.h_m", lang).format(h=h, m=m)
+    return _i18n.tr("time.m_only", lang).format(m=m)
 
 # JS попапа оновлення: {} у коді — тому %(-стиль), не f-рядок
 _UPD_JS = """<script>(async function(){
@@ -468,10 +494,7 @@ def page(title, body, active="/"):
             else:
                 rows += f"<a class='{cls}' href='{href}'>{label}</a>"
         details_attr = " open" if has_active else ""
-        gkey = {"Головне": "nav.group_main", "ШІ-стек": "nav.group_ai",
-                "Оновлення і дані": "nav.group_data", "Доступ і безпека": "nav.group_access",
-                "Інфраструктура": "nav.group_infra", "Панель": "nav.group_panel"}.get(gname)
-        glabel = _i18n.tr(gkey, lang) if gkey else gname
+        glabel = nav_group_label(gname, lang)
         nav_parts.append(
             f"<details class='navgroup'{details_attr}><summary>{e(glabel)}</summary>{rows}</details>")
     nav = "".join(nav_parts)
@@ -481,12 +504,12 @@ def page(title, body, active="/"):
                f"<div class='logo'>LocalHub<small>{e(HOST_LABEL)}</small></div>{nav}"
                f"{switcher}<div class='foot'>{_i18n.tr('app.lan_note', lang)}</div></div>")
     # мобільна нижня панель: 4 головні + «Ще» (посилання на /menu)
-    _tabs = [("/", "Дашборд"), ("/console", "Консоль"),
-             ("/docker", "Docker"), ("/datasets", "Датасети")]
+    _tabs = [("/", "nav.dash"), ("/console", "nav.console"),
+             ("/docker", "page.docker"), ("/datasets", "nav.datasets")]
     tabs = ""
     for _th, _tl in _tabs:
         _tc = "tab on" if _th == active else "tab"
-        tabs += f"<a class='{_tc}' href='{_th}'>{_tl}</a>"
+        tabs += f"<a class='{_tc}' href='{_th}'>{_i18n.tr(_tl, lang)}</a>"
     tabs += (f"<a class='{'tab on' if active == '/menu' else 'tab'}' href='/menu'>"
              f"{_i18n.tr('nav.more', lang)}</a>")
     tabbar = f"<nav class='tabs'>{tabs}</nav>"
