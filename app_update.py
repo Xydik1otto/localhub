@@ -19,13 +19,13 @@ from urllib.request import Request as _Req, urlopen as _urlopen
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from common import (DATA, OLLAMA, audit, e, fmt_size, head, ollama_api, page,
-                    run_cmd, session_ok, set_ip)
+from common import (DATA, OLLAMA, PANEL_VERSION, audit, e, fmt_size, head,
+                    ollama_api, page, run_cmd, session_ok, set_ip)
 
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
 
-APP_VERSION = "2.4"
+APP_VERSION = PANEL_VERSION  # версія панелі — з common.py (єдине джерело)
 UPDATE_FILE = DATA / "update_check.json"
 CACHE_TTL = 6 * 3600          # 6 годин
 MAX_MODELS_CHECK = 15         # ліміт моделей за один чек (щоб не довго)

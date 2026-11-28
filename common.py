@@ -10,6 +10,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 HOME = Path.home()
 DATA = HOME / "localhub" / "data"
 DATA.mkdir(parents=True, exist_ok=True)
+
+# версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
+PANEL_VERSION = "0.2"
+PROCESS_T0 = time.time()          # для аптайму в статус-барі
 AUTH_FILE = DATA / "auth.json"
 AUDIT_FILE = DATA / "audit.jsonl"
 SERVICES_FILE = DATA / "services.json"
@@ -253,6 +257,17 @@ pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10
 .tab.on{color:#eaf0f8;background:#262d38}}
 .tabs{display:none}
 @media(max-width:820px){main{max-width:100%}}
+/* статус-бар версії (тільки десктоп; на мобілці внизу таб-бар) */
+.sbar{position:fixed;left:193px;right:0;bottom:0;z-index:40;display:flex;justify-content:space-between;align-items:center;gap:14px;background:#191d22;border-top:1px solid var(--bord);padding:5px 16px;font-size:12px;color:var(--mut);overflow:hidden;white-space:nowrap}
+.sbar b{color:var(--tx);font-weight:600}
+.sbar a{color:var(--warn)}
+.sbar .warn{color:var(--warn)}
+.sbar .acc-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--warn)}
+.toast{position:fixed;right:18px;bottom:58px;z-index:60;background:#232830;border:1px solid #4a5d7d;border-radius:12px;padding:12px 14px;max-width:320px;box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:13.5px;line-height:1.5}
+.toast .tbtns{display:flex;gap:8px;margin-top:10px}
+.toast button{padding:6px 12px;font-size:13px}
+@media(min-width:821px){main{padding-bottom:52px}}
+@media(max-width:820px){.sbar{display:none}.toast{bottom:86px}}
 @media(max-width:480px){.stat{min-width:100%}.grid{grid-template-columns:1fr}input,select,textarea{width:100%!important;min-width:0}.row{flex-direction:column}h1{font-size:19px}}
 """
 
@@ -305,6 +320,73 @@ _NAV_KEYS = {"/": "nav.dash", "/models": "nav.models", "/catalog": "nav.catalog"
 LANGS_UI = lambda lang: "".join(f"<option value='{c}'{' selected' if c == lang else ''}>{_i18n.NAMES[c]}</option>"
                    for c in _i18n.SUPPORTED)
 
+# ---- статус-бар: версія/аптайм/стан оновлень ----
+def _rel_state() -> dict:
+    """Стан останньої перевірки релізів (пише app_release) — без імпорту модуля."""
+    try:
+        d = json.loads((DATA / "release_check.json").read_text())
+        if isinstance(d, dict):
+            return d
+    except Exception:
+        pass
+    return {}
+
+def _uptime_str() -> str:
+    s = int(time.time() - PROCESS_T0)
+    d, r = divmod(s, 86400); h, r = divmod(r, 3600); m = r // 60
+    if d: return f"{d} д {h} год"
+    if h: return f"{h} год {m} хв"
+    return f"{m} хв"
+
+# JS попапа оновлення: {} у коді — тому %(-стиль), не f-рядок
+_UPD_JS = """<script>(async function(){
+ var Q="%(q)s",Y="%(yes)s",L="%(later)s";
+ try{
+  var r=await fetch('/updates/panel/state',{credentials:'same-origin'});
+  if(!r.ok)return;var s=await r.json();
+  if(!s||!s.tag)return;
+  var el=document.getElementById('sbupd');
+  if(el&&s.newer){el.innerHTML="<a href='/updates/panel'># "+s.tag+" · "+%(upd)s+"</a>";}
+  var lp=null;try{lp=localStorage.getItem('lh_upd_later')}catch(e){}
+  if(s.newer&&(!lp||+lp<Date.now())){
+   var t=document.createElement('div');t.className='toast';
+   var h=document.createElement('div');h.innerHTML='<b>'+%(title)s+'</b>';
+   var p=document.createElement('div');p.textContent=Q.replace('{tag}',s.tag);
+   var b=document.createElement('div');b.className='tbtns';
+   var y=document.createElement('button');y.textContent=Y;
+   var n=document.createElement('button');n.className='gray';n.textContent=L;
+   b.appendChild(y);b.appendChild(n);t.appendChild(h);t.appendChild(p);t.appendChild(b);document.body.appendChild(t);
+   n.onclick=function(){try{localStorage.setItem('lh_upd_later',String(Date.now()+86400000))}catch(e){};t.remove()};
+   y.onclick=function(){y.disabled=true;
+    fetch('/updates/panel/apply',{method:'POST',credentials:'same-origin',
+     headers:{'Content-Type':'application/x-www-form-urlencoded'},
+     body:'tag='+encodeURIComponent(s.tag)})
+     .then(function(){location.href='/updates/panel?applied=1'});};
+  }
+ }catch(e){}
+})();</script>"""
+
+def _statusbar(lang) -> str:
+    st = _rel_state()
+    tag = st.get("tag_name", "")
+    checked = st.get("checked", "")
+    upd = ""
+    if tag:
+        if st.get("newer"):
+            upd = f"<span class='warn'># {e(tag)} · {_i18n.tr('sb.update', lang)}</span>"
+        else:
+            upd = f"# {e(tag)} · {e(checked) if checked else _i18n.tr('sb.noverify', lang)}"
+    js_vals = {"q": _i18n.tr("upd.q", lang), "yes": _i18n.tr("upd.yes", lang),
+               "later": _i18n.tr("upd.later", lang),
+               "upd": json.dumps(_i18n.tr("sb.update", lang), ensure_ascii=False),
+               "title": json.dumps(_i18n.tr("upd.title", lang), ensure_ascii=False)}
+    bar = "<span class='acc-bar'></span>" if st.get("newer") else ""
+    return (f"<footer class='sbar'>{bar}"
+            f"<span class='sb-l'>⚡ <b>v{e(PANEL_VERSION)}</b> · {_i18n.tr('sb.stable', lang)}"
+            f"<span class='mut'> · аптайм {_uptime_str()}</span></span>"
+            f"<span class='sb-r' id='sbupd'>{e(upd) if not tag else upd}</span></footer>"
+            + _UPD_JS % js_vals)
+
 def page(title, body, active="/"):
     lang = _i18n._user_lang()
     nav_parts = []
@@ -344,7 +426,7 @@ def page(title, body, active="/"):
         f"<meta name='theme-color' content='#15181c'><link rel='manifest' href='/manifest.webmanifest'>"
         f"<link rel='apple-touch-icon' href='/pwa/icon-192.png'>"
         f"<title>{title} · LocalHub</title>"
-        f"<style>{CSS}</style></head><body>{sidebar}<main>{body}</main>{tabbar}</body></html>")
+        f"<style>{CSS}</style></head><body>{sidebar}<main>{body}</main>{tabbar}{_statusbar(lang)}</body></html>")
 
 def head(title, sub):
     return f"<h1>{title}</h1><p class='sub'>{sub}</p>"

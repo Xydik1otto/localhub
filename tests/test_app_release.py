@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Тести app_release: версії, вікно автооновлення, зайнятість, state/auto-роути."""
+import sys
+import types
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import app_release as R
+
+
+@pytest.fixture
+def tmp_env(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "SETTINGS_FILE", tmp_path / "release_settings.json")
+    monkeypatch.setattr(R, "STATE_FILE", tmp_path / "release_check.json")
+    app = FastAPI()
+    app.include_router(R.router)
+    return TestClient(app)
+
+
+# ---------- версії ----------
+def test_vparts_and_newer():
+    assert R._vparts("v0.2") == [0, 2]
+    assert R._vparts("0.2.1") == [0, 2, 1]
+    assert R._is_newer("v0.2") is False          # та сама версія
+    assert R._is_newer("v0.3") is True
+    assert R._is_newer("v0.10") is True          # 0.10 > 0.2 числово
+    assert R._is_newer("v0.1.9") is False
+    assert R._is_newer("v1.0") is True
+
+
+# ---------- вікно автооновлення ----------
+def test_win_ok():
+    assert R._win_ok("03:30-05:30")
+    assert R._win_ok("23:00-01:00")
+    assert R._win_ok("23:00–01:00")              # en-dash теж приймаємо
+    assert not R._win_ok("abc")
+    assert not R._win_ok("25:00-26:00")
+    assert not R._win_ok("3:30")
+
+
+def test_in_window(monkeypatch):
+    class FakeDT:
+        @staticmethod
+        def now():
+            return types.SimpleNamespace(hour=0, minute=30)   # 00:30
+    monkeypatch.setattr(R, "datetime", FakeDT)
+    assert R._in_window("23:00-01:00") is True    # через північ
+    assert R._in_window("03:30-05:30") is False   # поза вікном
+
+    class FakeDT2:
+        @staticmethod
+        def now():
+            return types.SimpleNamespace(hour=4, minute=0)    # 04:00
+    monkeypatch.setattr(R, "datetime", FakeDT2)
+    assert R._in_window("03:30-05:30") is True
+    assert R._in_window("бридь") is False
+
+
+# ---------- зайнятість ----------
+def test_busy_empty(monkeypatch):
+    monkeypatch.setattr(R, "ollama_api", "http://127.0.0.1:1")   # порт закритий
+    assert R._busy() is False
+
+
+def test_busy_running_job(monkeypatch):
+    monkeypatch.setattr(R, "ollama_api", "http://127.0.0.1:1")
+    fake = types.ModuleType("app_models")
+    setattr(fake, "pull_jobs", {"j1": {"status": "running"}})
+    monkeypatch.setitem(sys.modules, "app_models", fake)
+    assert R._busy() is True
+    setattr(fake, "pull_jobs", {"j1": {"status": "done"}})
+    assert R._busy() is False
+
+
+# ---------- роути ----------
+def test_state_requires_auth(tmp_env, monkeypatch):
+    monkeypatch.setattr(R, "session_ok", lambda req: False)
+    r = tmp_env.get("/updates/panel/state")
+    assert r.status_code == 401
+
+
+def test_state_ok(tmp_env, monkeypatch, tmp_path):
+    monkeypatch.setattr(R, "session_ok", lambda req: True)
+    R._save_state({"tag_name": "v0.3", "newer": True, "checked": "01.12 03:00 UTC"})
+    r = tmp_env.get("/updates/panel/state")
+    d = r.json()
+    assert r.status_code == 200
+    assert d["tag"] == "v0.3" and d["newer"] is True
+    assert d["repo"] == R.DEFAULT_REPO           # дефолтний репозиторій
+    assert d["auto"] == "off"
+
+
+def test_state_bad_tag_ignored(tmp_env, monkeypatch):
+    monkeypatch.setattr(R, "session_ok", lambda req: True)
+    R._save_state({"tag_name": "bad tag!", "newer": True})
+    d = tmp_env.get("/updates/panel/state").json()
+    assert d["tag"] == "" and d["newer"] is False
+
+
+def test_auto_route_saves(tmp_env, monkeypatch):
+    monkeypatch.setattr(R, "session_ok", lambda req: True)
+    r = tmp_env.post("/updates/panel/auto",
+                     data={"auto": "on", "auto_window": "02:00-04:00",
+                           "auto_interval": "3"}, follow_redirects=False)
+    assert r.status_code == 303 and "autosaved=1" in r.headers["location"]
+    st = R._load_settings()
+    assert st["auto"] == "on" and st["auto_window"] == "02:00-04:00" and st["auto_interval"] == 3
+
+
+def test_auto_route_bad_window(tmp_env, monkeypatch):
+    monkeypatch.setattr(R, "session_ok", lambda req: True)
+    r = tmp_env.post("/updates/panel/auto",
+                     data={"auto": "on", "auto_window": "не-вікно", "auto_interval": "3"},
+                     follow_redirects=False)
+    assert "err=window" in r.headers["location"]
+    assert R._load_settings()["auto"] == "off"
+
+
+def test_bg_tick_skips_when_not_due(tmp_env, monkeypatch):
+    import time as _time
+    monkeypatch.setattr(R, "session_ok", lambda req: True)
+    calls = []
+    monkeypatch.setattr(R, "_fetch_release", lambda repo: calls.append(repo) or {})
+    R._save_state({"ts": int(_time.time())})     # щойно перевірено
+    R._bg_tick()
+    assert calls == []                           # інтервал не вийшов — мережу не чіпаємо
+
+
+def test_bg_tick_checks_and_saves(tmp_env, monkeypatch):
+    monkeypatch.setattr(R, "session_ok", lambda req: True)
+    monkeypatch.setattr(R, "_fetch_release",
+                        lambda repo: {"tag_name": "v0.9", "name": "", "published_at": "", "body": ""})
+    monkeypatch.setattr(R, "APP_VERSION", "0.2")
+    R._save_state({"ts": 0})
+    R._bg_tick()
+    st = R._load_state()
+    assert st["tag_name"] == "v0.9" and st["newer"] is True and st["ts"] > 0

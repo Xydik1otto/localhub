@@ -91,6 +91,17 @@ T = {
     "common.down":     {"uk": "недоступний", "en": "down", "zh": "离线", "hi": "बंद", "es": "caído", "fr": "hors ligne", "ar": "متوقف", "pt": "inativo", "de": "aus", "ja": "停止中"},
 }
 
+# статус-бар і попап оновлень (додається блоком, щоб не розтягувати головний словник)
+T.update({
+    "sb.stable":  {"uk": "стабільна", "en": "stable", "zh": "稳定版", "hi": "स्थिर", "es": "estable", "fr": "stable", "ar": "مستقرة", "pt": "estável", "de": "stabil", "ja": "安定版"},
+    "sb.update":  {"uk": "є оновлення", "en": "update available", "zh": "有更新", "hi": "अपडेट उपलब्ध", "es": "hay actualización", "fr": "mise à jour dispo", "ar": "تحديث متاح", "pt": "atualização disponível", "de": "Update verfügbar", "ja": "更新あり"},
+    "sb.noverify": {"uk": "перевірка ще не проводилась", "en": "not checked yet", "zh": "尚未检查", "hi": "जाँच नहीं हुई", "es": "sin verificación", "fr": "pas encore vérifié", "ar": "لم يتم التحقق", "pt": "não verificado", "de": "noch nicht geprüft", "ja": "未確認"},
+    "upd.title":  {"uk": "Доступне оновлення панелі", "en": "Panel update available", "zh": "面板有可用更新", "hi": "पैनल अपडेट उपलब्ध", "es": "Actualización del panel disponible", "fr": "Mise à jour du panneau disponible", "ar": "يتوفر تحديث للوحة", "pt": "Atualização do painel disponível", "de": "Panel-Update verfügbar", "ja": "パネルの更新があります"},
+    "upd.q":      {"uk": "Знайдено {tag}. Оновити зараз?", "en": "Found {tag}. Update now?", "zh": "发现 {tag}。立即更新？", "hi": "{tag} मिला। अभी अपडेट करें?", "es": "Se encontró {tag}. ¿Actualizar ahora?", "fr": "{tag} trouvé. Mettre à jour maintenant ?", "ar": "تم العثور على {tag}. التحديث الآن؟", "pt": "Encontrado {tag}. Atualizar agora?", "de": "{tag} gefunden. Jetzt aktualisieren?", "ja": "{tag} が見つかりました。今すぐ更新しますか？"},
+    "upd.yes":    {"uk": "Оновити", "en": "Update", "zh": "更新", "hi": "अपडेट", "es": "Actualizar", "fr": "Mettre à jour", "ar": "تحديث", "pt": "Atualizar", "de": "Aktualisieren", "ja": "更新"},
+    "upd.later":  {"uk": "Пізніше", "en": "Later", "zh": "稍后", "hi": "बाद में", "es": "Más tarde", "fr": "Plus tard", "ar": "لاحقًا", "pt": "Mais tarde", "de": "Später", "ja": "後で"},
+})
+
 NAMES = {"uk": "Українська", "en": "English", "zh": "中文", "hi": "हिन्दी", "es": "Español",
          "fr": "Français", "ar": "العربية", "pt": "Português", "de": "Deutsch", "ja": "日本語"}
 
