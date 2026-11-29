@@ -108,16 +108,19 @@ def login_form(req: Request):
     a = load_auth()
     if a["locked_until"] > time.time():
         left = int(a["locked_until"] - time.time())
-        return HTMLResponse(f"<!doctype html><html lang='{_i18n._user_lang()}'{_i18n.dir_attr()}><meta charset='utf-8'><body style='background:#0e1013;color:#d7dce5;font:15px system-ui'>{_i18n.tr('login.locked').format(m=left//60+1)}</body></html>")
+        return HTMLResponse(f"<!doctype html><html lang='{_i18n._user_lang()}'{_i18n.dir_attr()}><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>LocalHub</title></head><body style='background:#0e1013;color:#d7dce5;font:15px system-ui'>{_i18n.tr('login.locked').format(m=left//60+1)}</body></html>")
     try:
         if a.get("totp_enabled") and pre_auth_ok(req):
             return RedirectResponse("/login/2fa", 303)
     except NameError:
         pass
-    return HTMLResponse(f"<!doctype html><html lang='{_i18n._user_lang()}'{_i18n.dir_attr()}><head><meta charset='utf-8'><title>LocalHub</title><style>{CSS}</style></head>"
+    err_html = f"<p class='sub' style='color:#f0d4d2'>{_i18n.tr('login.wrong')}</p>" if req.query_params.get("err") == "1" else ""
+    return HTMLResponse(f"<!doctype html><html lang='{_i18n._user_lang()}'{_i18n.dir_attr()}><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>LocalHub</title><style>{CSS}</style></head>"
         f"<body style='display:block'><div style='max-width:360px;margin:16vh auto' class='card'>"
-        f"<h1>LocalHub</h1><p class='sub'>{_i18n.tr('login.for_ip').format(ip=e(common.HOST_IP))}</p>"
-        f"<form method='post' action='/login'><input type='password' name='pw' placeholder='{_i18n.tr('login.password')}' style='width:100%' autofocus>"
+        f"<h1>LocalHub</h1><p class='sub'>{_i18n.tr('login.for_ip').format(ip=e(common.HOST_IP))}</p>{err_html}"
+        f"<form method='post' action='/login' autocomplete='on'>"
+        f"<label for='pw' class='sub' style='display:block;margin-bottom:6px'>{_i18n.tr('login.password')}</label>"
+        f"<input type='password' name='pw' id='pw' autocomplete='current-password' placeholder='{_i18n.tr('login.password')}' style='width:100%' autofocus>"
         f"<br><br><button style='width:100%'>{_i18n.tr('login.btn')}</button></form></div></body></html>")
 
 @app.post("/login")
@@ -144,7 +147,7 @@ def login(pw: str = Form("")):
         a["locked_until"] = time.time() + lockout_seconds; a["fails"] = 0
         audit("login_lockout")
     save_auth(a); audit("login_fail")
-    return RedirectResponse("/login", 303)
+    return RedirectResponse("/login?err=1", 303)
 
 # ============================== dashboard ==============================
 @app.get("/", response_class=HTMLResponse)

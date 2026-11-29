@@ -95,6 +95,15 @@ _i18n.register("chat", {
     "assistant": {"uk": "Асистент", "en": "Assistant", "zh": "助手", "hi": "सहायक",
                   "es": "Asistente", "fr": "Assistant", "ar": "مساعد",
                   "pt": "Assistente", "de": "Assistent", "ja": "アシスタント"},
+    "coder": {"uk": "Кодер", "en": "Coder", "zh": "编程助手", "hi": "कोडर",
+              "es": "Programador", "fr": "Codeur", "ar": "مبرمج",
+              "pt": "Programador", "de": "Coder", "ja": "コーダー"},
+    "reviewer": {"uk": "Рев'юер", "en": "Reviewer", "zh": "评审助手", "hi": "समीक्षक",
+                 "es": "Revisor", "fr": "Réviseur", "ar": "مراجع",
+                 "pt": "Revisor", "de": "Reviewer", "ja": "レビュアー"},
+    "translator": {"uk": "Перекладач", "en": "Translator", "zh": "翻译助手", "hi": "अनुवादक",
+                   "es": "Traductor", "fr": "Traducteur", "ar": "مترجم",
+                   "pt": "Tradutor", "de": "Übersetzer", "ja": "翻訳者"},
     "empty_start": {"uk": "Почніть розмову — повідомлення з'являться тут.",
                     "en": "Start a conversation — messages will appear here.",
                     "zh": "开始对话 — 消息将显示在这里。",
@@ -255,10 +264,24 @@ DEFAULT_PRESETS = [
                "Відповідай лише перекладом, без коментарів."},
 ]
 
+_DEFAULT_PRESET_IDS = {p["id"] for p in DEFAULT_PRESETS}
+
+
+def _preset_display_name(p):
+    """Мітка пресета в UI: заводські дефолти — переклад; користувацькі — як збережено.
+
+    Системні промпти і користувацькі назви НЕ перекладаються (дані користувача);
+    перекладаються лише видимі мітки чотирьох заводських пресетів (audit: D4).
+    """
+    pid = p.get("id") if isinstance(p, dict) else None
+    if pid and pid in _DEFAULT_PRESET_IDS:
+        return _i18n.tr("chat." + str(pid)) or p.get("name", "")
+    return p.get("name", "")
+
 CHAT_CSS = """
 .chatwrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
 .chatside{width:250px;flex-shrink:0}
-.chatmain{flex:1;min-width:320px}
+.chatmain{flex:1;min-width:280px}
 .convrow{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 8px;border-radius:8px}
 .convrow:hover{background:#1b2029}
 .convrow.convon{background:#20304d}
@@ -295,7 +318,7 @@ def _clean_preset(p):
 
 def load_presets():
     try:
-        lst = json.loads(PRESETS_FILE.read_text())
+        lst = json.loads(PRESETS_FILE.read_text(encoding="utf-8"))
         assert isinstance(lst, list)
     except Exception:
         lst = [dict(p) for p in DEFAULT_PRESETS]
@@ -314,7 +337,7 @@ def load_presets():
 
 
 def _save_presets(lst):
-    PRESETS_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1))
+    PRESETS_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 # ---------- дані: історія розмов ----------
@@ -337,7 +360,7 @@ def _clean_msgs(raw):
 
 def load_history():
     try:
-        lst = json.loads(HISTORY_FILE.read_text())
+        lst = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
         assert isinstance(lst, list)
     except Exception:
         return []
@@ -359,7 +382,7 @@ def _save_history(hist):
     hist.sort(key=lambda c: c.get("created") or "")
     if len(hist) > HISTORY_LIMIT:
         hist = hist[-HISTORY_LIMIT:]      # найстаріші видаляються
-    HISTORY_FILE.write_text(json.dumps(hist, ensure_ascii=False, indent=1))
+    HISTORY_FILE.write_text(json.dumps(hist, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _js_json(obj):
@@ -431,7 +454,7 @@ def _chat_tab(req, presets, open_id):
     popts = f"<option value=''>{e(tr('chat.no_preset'))}</option>"
     for p in presets:
         sel = " selected" if conv and conv.get("preset") == p["id"] else ""
-        popts += f"<option value='{e(p['id'])}'{sel}>{e(p['name'])}</option>"
+        popts += f"<option value='{e(p['id'])}'{sel}>{e(_preset_display_name(p))}</option>"
     title_val = e(conv["title"]) if conv else ""
 
     msgs_html = ""
@@ -579,8 +602,18 @@ inp.addEventListener('keydown', ev => {
 """
 
 
+def _presets_for_js():
+    """Пресети для JS: назви заводських дефолтів — перекладені (UI-мітки), решта як є."""
+    out = []
+    for p in load_presets():
+        q = dict(p)
+        q["name"] = _preset_display_name(p)
+        out.append(q)
+    return out
+
+
 def _chat_js_data(open_id, msgs):
-    js = _CHAT_JS_TMPL.replace("__PRESETS__", _js_json(load_presets()))
+    js = _CHAT_JS_TMPL.replace("__PRESETS__", _js_json(_presets_for_js()))
     js = js.replace("__OPEN_ID__", _js_json(open_id or ""))
     js = js.replace("__MSGS__", _js_json(msgs if msgs else []))
     # видимі JS-повідомлення — перекладені (безпечний JSON -> валідні JS-рядки);
@@ -660,7 +693,7 @@ async def chat_save(req: Request):
     preset = str(d.get("preset") or "").strip()[:64]
     with _LOCK:
         try:
-            hist = json.loads(HISTORY_FILE.read_text())
+            hist = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
             assert isinstance(hist, list)
         except Exception:
             hist = []
@@ -687,7 +720,7 @@ def chat_delete(req: Request, id: str = Form("")):
     cid = id.strip()[:64]
     with _LOCK:
         try:
-            hist = json.loads(HISTORY_FILE.read_text())
+            hist = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
             assert isinstance(hist, list)
         except Exception:
             hist = []
@@ -723,7 +756,7 @@ def _presets_tab(presets, edit_id):
                    f"onsubmit=\"return confirm('{e(tr('chat.confirm_del_preset'))}')\">"
                    f"<input type='hidden' name='id' value='{e(p['id'])}'>"
                    f"<button class='danger'>{e(tr('ui.delete'))}</button></form>")
-        rows += (f"<tr><td><b>{e(p['name'])}</b></td><td>{e(p['model'] or '—')}</td>"
+        rows += (f"<tr><td><b>{e(_preset_display_name(p))}</b></td><td>{e(p['model'] or '—')}</td>"
                  f"<td>{p['temp']}</td><td class='mut'>{e(sys_prev) or '—'}</td>"
                  f"<td><a href='/chat?tab=presets&edit={e(p['id'])}'>{e(tr('chat.edit'))}</a> {delform}</td></tr>")
     table = (f"<div class='card'><table><tr><th>{e(tr('ui.name'))}</th><th>{e(tr('chat.th_model'))}</th>"

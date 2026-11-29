@@ -157,6 +157,7 @@ T.update({
     "ui.enable": {"uk": "Увімкнути", "en": "Enable", "zh": "启用", "hi": "सक्षम करें", "es": "Activar", "fr": "Activer", "ar": "تفعيل", "pt": "Ativar", "de": "Aktivieren", "ja": "有効化"},
     "ui.disable": {"uk": "Вимкнути", "en": "Disable", "zh": "停用", "hi": "अक्षम करें", "es": "Desactivar", "fr": "Désactiver", "ar": "تعطيل", "pt": "Desativar", "de": "Deaktivieren", "ja": "無効化"},
     "ui.delete": {"uk": "Видалити", "en": "Delete", "zh": "删除", "hi": "हटाएँ", "es": "Eliminar", "fr": "Supprimer", "ar": "حذف", "pt": "Excluir", "de": "Löschen", "ja": "削除"},
+    "ui.skip_content": {"uk": "Перейти до вмісту", "en": "Skip to content", "zh": "跳到内容", "hi": "मुख्य सामग्री पर जाएँ", "es": "Ir al contenido", "fr": "Aller au contenu", "ar": "تخطَّ إلى المحتوى", "pt": "Ir para o conteúdo", "de": "Zum Inhalt springen", "ja": "本文へスキップ"},
     "ui.save": {"uk": "Зберегти", "en": "Save", "zh": "保存", "hi": "सहेजें", "es": "Guardar", "fr": "Enregistrer", "ar": "حفظ", "pt": "Salvar", "de": "Speichern", "ja": "保存"},
     "ui.cancel": {"uk": "Скасувати", "en": "Cancel", "zh": "取消", "hi": "रद्द करें", "es": "Cancelar", "fr": "Annuler", "ar": "إلغاء", "pt": "Cancelar", "de": "Abbrechen", "ja": "キャンセル"},
     "ui.close": {"uk": "Закрити", "en": "Close", "zh": "关闭", "hi": "बंद करें", "es": "Cerrar", "fr": "Fermer", "ar": "إغلاق", "pt": "Fechar", "de": "Schließen", "ja": "閉じる"},
@@ -356,3 +357,10 @@ def plural(n, key, lang=None):
 def dir_attr(lang=None):
     """Атрибут напрямку письма для standalone-сторінок: ' dir=rtl' для арабської."""
     return " dir='rtl'" if is_rtl(lang) else ""
+
+
+# ---- UI-polish 2026-11-29 (додано до циклу ui-review; агенти лише споживають tr) ----
+T.update({
+    "login.wrong": {"uk": "Невірний пароль.", "en": "Incorrect password.", "zh": "密码错误。", "hi": "गलत पासवर्ड।", "es": "Contraseña incorrecta.", "fr": "Mot de passe incorrect.", "ar": "كلمة المرور غير صحيحة.", "pt": "Palavra-passe incorreta.", "de": "Falsches Passwort.", "ja": "パスワードが正しくありません。"},
+    "ui.net_err": {"uk": "Помилка мережі. Спробуйте ще раз.", "en": "Network error. Please try again.", "zh": "网络错误，请重试。", "hi": "नेटवर्क त्रुटि। पुनः प्रयास करें।", "es": "Error de red. Inténtelo de nuevo.", "fr": "Erreur réseau. Veuillez réessayer.", "ar": "خطأ في الشبكة. حاول مرة أخرى.", "pt": "Erro de rede. Tente novamente.", "de": "Netzwerkfehler. Bitte erneut versuchen.", "ja": "ネットワークエラーです。もう一度お試しください。"},
+})

@@ -96,12 +96,12 @@ def load_auth():
         salt = secrets.token_bytes(16)
         h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000)
         AUTH_FILE.write_text(json.dumps({"salt": salt.hex(), "hash": h.hex(),
-            "fails": 0, "locked_until": 0, "secret": secrets.token_hex(32)}))
-        (DATA / "INITIAL_PASSWORD.txt").write_text(pw + "\n")
+            "fails": 0, "locked_until": 0, "secret": secrets.token_hex(32)}), encoding='utf-8')
+        (DATA / "INITIAL_PASSWORD.txt").write_text(pw + "\n", encoding='utf-8')
         os.chmod(DATA / "INITIAL_PASSWORD.txt", 0o600)
-    return json.loads(AUTH_FILE.read_text())
+    return json.loads(AUTH_FILE.read_text(encoding='utf-8'))
 
-def save_auth(a): AUTH_FILE.write_text(json.dumps(a))
+def save_auth(a): AUTH_FILE.write_text(json.dumps(a), encoding='utf-8')
 
 def check_pw(pw, a):
     return hmac.compare_digest(
@@ -126,7 +126,7 @@ def session_ok(req):
                         "/users/login", "/lang") and not path.startswith("/static"):
             allowed, ok_user = d.get("allowed") or [], False
             try:
-                for u in json.loads((DATA / "users.json").read_text()).get("users", []):
+                for u in json.loads((DATA / "users.json").read_text(encoding='utf-8')).get("users", []):
                     if u.get("name") == d.get("who"):
                         ok_user = bool(u.get("enabled", True))
                         if u.get("allowed") is not None: allowed = u["allowed"]
@@ -208,59 +208,63 @@ DEFAULT_SERVICES = [
 
 def get_services():
     if not SERVICES_FILE.exists():
-        SERVICES_FILE.write_text(json.dumps(DEFAULT_SERVICES, ensure_ascii=False, indent=1))
-    return json.loads(SERVICES_FILE.read_text())
+        SERVICES_FILE.write_text(json.dumps(DEFAULT_SERVICES, ensure_ascii=False, indent=1), encoding='utf-8')
+    return json.loads(SERVICES_FILE.read_text(encoding='utf-8'))
 
-def save_services(lst): SERVICES_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1))
+def save_services(lst): SERVICES_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1), encoding='utf-8')
 
 # ---------- UI ----------
 CSS = """
-:root{--bg:#15181c;--side:#191d22;--card:#1e232a;--bord:#2e3540;--tx:#dadee4;--mut:#98a0ad;--acc:#7f9cc4;--ok:#5aa874;--bad:#d06a63;--warn:#cfa54e}
+:root{--bg:#15181c;--side:#191d22;--card:#1e232a;--bord:#2e3540;--tx:#dadee4;--mut:#98a0ad;--acc:#7f9cc4;--ok:#5aa874;--bad:#d06a63;--warn:#cfa54e;--side-w:192px}
+/* --side-w: sidebar width; .side width and .sbar offset both read it; _DRAG_JS rewrites it on drag */
+html{font-size:15px}
 *{box-sizing:border-box}
 @font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/inter-400-cyrillic.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
 @font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/inter-400-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-600-cyrillic.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
 @font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-600-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD}
-body{background:var(--bg);color:var(--tx);font:15px/1.6 Inter,'Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;margin:0;display:flex;-webkit-font-smoothing:antialiased}
+body{background:var(--bg);color:var(--tx);font:1rem/1.6 Inter,'Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;margin:0;display:flex;-webkit-font-smoothing:antialiased}
 a{color:var(--acc);text-decoration:none}a:hover{color:#93a7c4}a:visited{color:#93a7c4}
-.side{width:210px;background:var(--side);border-inline-end:1px solid var(--bord);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#333b4c transparent}
+.side{width:var(--side-w,192px);flex-shrink:0;background:var(--side);border-inline-end:1px solid var(--bord);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#333b4c transparent}
 .side::-webkit-scrollbar{width:6px}
 .side::-webkit-scrollbar-thumb{background:#333b4c;border-radius:3px}
 .side::-webkit-scrollbar-track{background:transparent}
 .side .logo{flex-shrink:0}
 .side form{flex-shrink:0}
-.logo{font-size:17px;font-weight:600;margin:2px 6px 16px}
-.logo small{display:block;color:var(--mut);font-size:11px;font-weight:400}
-.nav{display:block;padding:6px 10px;padding-inline-start:24px;border-radius:8px;color:var(--tx);margin-bottom:1px;font-size:13.5px}
+.logo{font-size:1.1333rem;font-weight:600;margin:2px 6px 16px}
+.logo small{display:block;color:var(--mut);font-size:0.7333rem;font-weight:400}
+.nav{display:block;padding:6px 10px;padding-inline-start:24px;border-radius:8px;color:var(--tx);margin-bottom:1px;font-size:0.9rem}
 .nav:hover{background:#1b2029;text-decoration:none}
 .nav.on{background:#2b3545;color:#f0f3f8}
 .nav .ic{display:inline-block;width:20px;text-align:center}
 .navgroup{margin-bottom:2px}
-.navgroup>summary{cursor:pointer;list-style:none;padding:7px 10px;color:var(--mut);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;border-radius:8px;user-select:none}
+.navgroup>summary{cursor:pointer;list-style:none;padding:7px 10px;color:var(--mut);font-size:0.7667rem;font-weight:600;text-transform:uppercase;letter-spacing:.4px;border-radius:8px;user-select:none}
 .navgroup>summary::-webkit-details-marker{display:none}
 .navgroup>summary::before{content:"▸";display:inline-block;width:12px;transition:transform .12s}
 .navgroup[open]>summary::before{transform:rotate(90deg)}
 .navgroup>summary:hover{background:#1b2029;color:#c9d1e0}
-.side{width:192px}
-.side .foot{margin-top:18px;padding:8px 12px;color:var(--mut);font-size:11.5px;border-top:1px solid var(--bord)}
-.sidegrip{position:absolute;top:0;bottom:0;inset-inline-end:-3px;width:7px;cursor:col-resize;z-index:5}
+.side .foot{margin-top:18px;padding:8px 12px;color:var(--mut);font-size:0.7667rem;border-top:1px solid var(--bord)}
+.sidegrip{position:absolute;top:0;bottom:0;inset-inline-end:0;width:12px;cursor:col-resize;z-index:5}
+.skiplink{position:absolute;inset-inline-start:-9999px;top:0;z-index:60;padding:8px 14px;background:var(--acc);color:#fff;border-radius:0 0 8px 0;font-size:0.9333rem}
+.skiplink:focus{inset-inline-start:0}
 body.dragging{cursor:col-resize;user-select:none}
-.side{position:relative}
-main{flex:1;padding:22px 26px;max-width:1150px}
-h1{font-size:21px;margin:0 0 2px}
-h2{font-size:15.5px;margin:26px 0 4px;color:#aab3c5}
-.sub{color:var(--mut);font-size:12.5px;margin:0 0 14px}
+main{flex:1;padding:22px 26px;max-width:1150px;min-width:0}
+.row>.card{min-width:0}
+h1{font-size:1.4rem;margin:0 0 2px}
+h2{font-size:1.0333rem;margin:26px 0 4px;color:#aab3c5}
+.sub{color:var(--mut);font-size:0.8333rem;margin:0 0 14px}
 .row{display:flex;gap:12px;flex-wrap:wrap}
 .card{background:var(--card);border:1px solid var(--bord);border-radius:12px;padding:14px 16px}
+.card:has(table){overflow-x:auto}
 .stat{flex:1;min-width:170px}
 .stat a{color:inherit;text-decoration:none;display:block}
-.stat .v{font-size:21px;font-weight:600}
-.stat .l{color:var(--mut);font-size:12px}
+.stat .v{font-size:1.4rem;font-weight:600}
+.stat .l{color:var(--mut);font-size:0.8rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:7px}
 .up{background:var(--ok)}.down{background:var(--bad)}
 .off{background:#565f6e}
-.kv{display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid #212734;padding:6px 2px;font-size:13.5px}
+.kv{display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid #212734;padding:6px 2px;font-size:0.9rem}
 .kv:last-child{border-bottom:none}
 .bar{height:7px;background:#242a36;border-radius:4px;overflow:hidden;margin:5px 0}
 .bar i{display:block;height:100%;background:var(--acc)}
@@ -271,43 +275,43 @@ button{cursor:pointer;background:#3a4a63;border-color:#4a5d7d;color:#eaf0f8}butt
 button.gray{background:#272d36;border-color:#3a424f;color:#c9cfd9}
 button.danger{background:#5a3030;border-color:#6d3a3a;color:#f0d4d2}
 button:disabled{opacity:.45;cursor:default}
-table{border-collapse:collapse;width:100%;font-size:13.5px}
+table{border-collapse:collapse;width:100%;font-size:0.9rem}
 td,th{border-bottom:1px solid #212734;padding:7px 9px;text-align:start;vertical-align:top}
-th{color:var(--mut);font-weight:500;font-size:12.5px}
-.badge{display:inline-block;padding:1px 9px;border-radius:20px;font-size:11.5px;background:#232a37;color:#aeb7c6}
+th{color:var(--mut);font-weight:500;font-size:0.8333rem}
+.badge{display:inline-block;padding:1px 9px;border-radius:20px;font-size:0.7667rem;background:#232a37;color:#aeb7c6}
 .badge.ok{background:#1e3527;color:#7cc792}.badge.warn{background:#3a3018;color:#d8b866}.badge.bad{background:#3d2323;color:#dd8a84}
 [data-tip]{position:relative;cursor:help}
-[data-tip]:hover::after{content:attr(data-tip);position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:9;background:#262c36;border:1px solid #3a424f;color:#dadee4;padding:7px 10px;border-radius:8px;font-size:12px;width:280px;white-space:normal;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:9;background:#262c36;border:1px solid #3a424f;color:#dadee4;padding:7px 10px;border-radius:8px;font-size:0.8rem;width:280px;white-space:normal;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 .mut{color:var(--mut)}.err{color:var(--bad)}.ok{color:var(--ok)}
 form.inline{display:inline}
 .top-note{background:#20242c;border:1px solid #3a424f;border-radius:10px;padding:10px 14px;margin:10px 0 0}
 pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10px;overflow-x:auto}
-.mrow{display:flex;align-items:center;gap:12px;padding:13px 12px;border-bottom:1px solid #262c36;color:var(--tx);text-decoration:none;font-size:15px}
+.mrow{display:flex;align-items:center;gap:12px;padding:13px 12px;border-bottom:1px solid #262c36;color:var(--tx);text-decoration:none;font-size:1rem}
 .mrow:last-child{border-bottom:none}
 .mrow:hover{background:#232932;text-decoration:none}
 .mrow .ic{width:24px;text-align:center;color:var(--mut)}
 .mrow .arr{margin-inline-start:auto;color:var(--mut)}
-.gname{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;padding:8px 12px 4px;font-weight:600}
+.gname{color:var(--mut);font-size:0.7667rem;text-transform:uppercase;letter-spacing:.4px;padding:8px 12px 4px;font-weight:600}
 @media(max-width:1200px){main{padding:18px}.grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
-@media(max-width:820px){body{flex-direction:column}.side{display:none}main{padding:14px 14px 74px}.card{overflow-x:auto}.tabs{display:flex}.row{gap:10px}.card{padding:12px}td,th{padding:9px 8px}input,button,select,textarea{min-height:42px;font-size:15.5px}.stat .v{font-size:19px}}
+@media(max-width:820px){body{flex-direction:column}.side{display:none}main{padding:14px 14px 74px}.card{overflow-x:auto}.tabs{display:flex}.row{gap:10px}.card{padding:12px}td,th{padding:9px 8px}input,button,select,textarea{min-height:42px;font-size:1.0333rem}.stat .v{font-size:1.2667rem}}
 @media(max-width:820px){.tabs{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#191d22;border-top:1px solid var(--bord);padding:4px 4px calc(4px + env(safe-area-inset-bottom));justify-content:space-around}
-.tab{display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--mut);font-size:10.5px;padding:6px 10px;border-radius:9px;min-width:56px;text-decoration:none}
-.tab .ic{font-size:17px}
+.tab{display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--mut);font-size:0.7rem;padding:6px 10px;border-radius:9px;min-width:56px;text-decoration:none}
+.tab .ic{font-size:1.1333rem}
 .tab.on{color:#eaf0f8;background:#262d38}}
-.tabs{display:none}
+@media(min-width:821px){.tabs{display:none}}
 @media(max-width:820px){main{max-width:100%}}
 /* статус-бар версії (тільки десктоп; на мобілці внизу таб-бар) */
-.sbar{position:fixed;inset-inline-start:193px;inset-inline-end:0;bottom:0;z-index:40;display:flex;justify-content:space-between;align-items:center;gap:14px;background:#191d22;border-top:1px solid var(--bord);padding:5px 16px;font-size:12px;color:var(--mut);overflow:hidden;white-space:nowrap}
+.sbar{position:fixed;inset-inline-start:calc(var(--side-w,192px) + 1px);inset-inline-end:0;bottom:0;z-index:40;display:flex;justify-content:space-between;align-items:center;gap:14px;background:#191d22;border-top:1px solid var(--bord);padding:5px 16px;font-size:0.8rem;color:var(--mut);overflow:hidden;white-space:nowrap}
 .sbar b{color:var(--tx);font-weight:600}
 .sbar a{color:var(--warn)}
 .sbar .warn{color:var(--warn)}
 .sbar .acc-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--warn)}
-.toast{position:fixed;inset-inline-end:18px;bottom:58px;z-index:60;background:#232830;border:1px solid #4a5d7d;border-radius:12px;padding:12px 14px;max-width:320px;box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:13.5px;line-height:1.5}
+.toast{position:fixed;inset-inline-end:18px;bottom:58px;z-index:60;background:#232830;border:1px solid #4a5d7d;border-radius:12px;padding:12px 14px;max-width:320px;box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:0.9rem;line-height:1.5}
 .toast .tbtns{display:flex;gap:8px;margin-top:10px}
-.toast button{padding:6px 12px;font-size:13px}
+.toast button{padding:6px 12px;font-size:0.8667rem}
 @media(min-width:821px){main{padding-bottom:52px}}
 @media(max-width:820px){.sbar{display:none}.toast{bottom:86px}}
-@media(max-width:480px){.stat{min-width:100%}.grid{grid-template-columns:1fr}input,select,textarea{width:100%!important;min-width:0}.row{flex-direction:column}h1{font-size:19px}}
+@media(max-width:480px){.stat{min-width:100%}.grid{grid-template-columns:1fr}input[type=text],input[type=password],input[type=number],input[type=email],textarea,select{width:100%!important;min-width:0}.kv{flex-wrap:wrap}.row{flex-direction:column}h1{font-size:1.2667rem}}
 """
 
 # Розділи меню: заголовок (ключ i18n) -> [(посилання, ключ назви, іконка), ...]
@@ -386,7 +390,7 @@ LANGS_UI = lambda lang: "".join(f"<option value='{c}'{' selected' if c == lang e
 def _rel_state() -> dict:
     """Стан останньої перевірки релізів (пише app_release) — без імпорту модуля."""
     try:
-        d = json.loads((DATA / "release_check.json").read_text())
+        d = json.loads((DATA / "release_check.json").read_text(encoding='utf-8'))
         if isinstance(d, dict):
             return d
     except Exception:
@@ -403,7 +407,7 @@ def _uptime_str() -> str:
 
 # JS попапа оновлення: {} у коді — тому %(-стиль), не f-рядок
 _UPD_JS = """<script>(async function(){
- var Q="%(q)s",Y="%(yes)s",L="%(later)s";
+ var Q="%(q)s",Y="%(yes)s",L="%(later)s",NET=%(net)s;
  try{
   var r=await fetch('/updates/panel/state',{credentials:'same-origin'});
   if(!r.ok)return;var s=await r.json();
@@ -424,7 +428,9 @@ _UPD_JS = """<script>(async function(){
     fetch('/updates/panel/apply',{method:'POST',credentials:'same-origin',
      headers:{'Content-Type':'application/x-www-form-urlencoded'},
      body:'tag='+encodeURIComponent(s.tag)})
-     .then(function(){location.href='/updates/panel?applied=1'});};
+     .then(function(r){location.href=(r.redirected&&r.url)?r.url:'/updates/panel';})
+     .catch(function(){y.disabled=false;
+      var m=document.createElement('div');m.className='err';m.textContent=NET;p.appendChild(m);});};
   }
  }catch(e){}
 })();</script>"""
@@ -442,7 +448,8 @@ def _statusbar(lang) -> str:
     js_vals = {"q": _i18n.tr("upd.q", lang), "yes": _i18n.tr("upd.yes", lang),
                "later": _i18n.tr("upd.later", lang),
                "upd": json.dumps(_i18n.tr("sb.update", lang), ensure_ascii=False),
-               "title": json.dumps(_i18n.tr("upd.title", lang), ensure_ascii=False)}
+               "title": json.dumps(_i18n.tr("upd.title", lang), ensure_ascii=False),
+               "net": json.dumps(_i18n.tr("ui.net_err", lang), ensure_ascii=False)}
     bar = "<span class='acc-bar'></span>" if st.get("newer") else ""
     return (f"<footer class='sbar'>{bar}"
             f"<span class='sb-l'><b>v{e(PANEL_VERSION)}</b> · {_i18n.tr('sb.stable', lang)}"
@@ -451,24 +458,31 @@ def _statusbar(lang) -> str:
             + _UPD_JS % js_vals)
 
 # Перетягування сайдбара за правий край (sidegrip): плавна зміна ширини через
-# requestAnimationFrame, ширина запам'ятовується у localStorage. На мобільних
+# requestAnimationFrame. Ширина живе в CSS-змінній --side-w (:root), яку читають
+# і .side, і .sbar (calc(var(--side-w) + 1px)) — тому статус-бар рухається
+# синхронно з межею меню. Значення зберігається у localStorage і відновлюється
+# на завантаженні; без localStorage (try/catch) лишаються дефолти. На мобільних
 # розмір лишається системним (грип не показується).
 _DRAG_JS = """
 <script>(function(){
  try{
   var g=document.querySelector('.sidegrip'),s=document.getElementById('side');
   if(!g||!s) return;
-  var w=localStorage.getItem('lh_side_w');
-  if(w){var n=parseInt(w,10); if(n>=150&&n<=380) s.style.width=n+'px';}
+  var de=document.documentElement;
+  function setw(n){ de.style.setProperty('--side-w', n+'px'); }
+  try{
+   var w=localStorage.getItem('lh_side_w');
+   if(w){var n=parseInt(w,10); if(n>=150&&n<=380) setw(n);}
+  }catch(e){}
   var drag=false,raf=null;
   function mv(ev){ if(!drag||raf) return; raf=requestAnimationFrame(function(){raf=null;
     var x=(ev.touches&&ev.touches[0]?ev.touches[0].clientX:ev.clientX);
     // при розташуванні сайдбара праворуч (row-reverse) ширина рахується від правого краю
     var rev=getComputedStyle(document.body).flexDirection==='row-reverse';
     var raw=rev?(window.innerWidth-x):(x+3);
-    var n=Math.min(380,Math.max(150,raw)); s.style.width=n+'px';});}
+    var n=Math.min(380,Math.max(150,raw)); setw(n);});}
   function end(){ if(!drag) return; drag=false; document.body.classList.remove('dragging');
-    try{localStorage.setItem('lh_side_w',s.getBoundingClientRect().width);}catch(e){}}
+    try{localStorage.setItem('lh_side_w',Math.round(s.getBoundingClientRect().width));}catch(e){}}
   function down(){drag=true;document.body.classList.add('dragging');}
   g.addEventListener('mousedown',down); g.addEventListener('touchstart',down);
   document.addEventListener('mousemove',mv); document.addEventListener('touchmove',mv);
@@ -497,7 +511,7 @@ def page(title, body, active="/"):
             f"<details class='navgroup'{details_attr}><summary>{e(glabel)}</summary>{rows}</details>")
     nav = "".join(nav_parts)
     switcher = (f"<form class='langform' method='post' action='/lang' style='margin-top:10px;padding:0 6px'>"
-                f"<select name='code' onchange='this.form.submit()' style='width:100%;font-size:12.5px'>{LANGS_UI(lang)}</select></form>")
+                f"<select name='code' onchange='this.form.submit()' style='width:100%;font-size:0.8333rem'>{LANGS_UI(lang)}</select></form>")
     sidebar = (f"<div class='side' id='side'><div class='sidegrip' title=''>&nbsp;</div>"
                f"<div class='logo'>LocalHub<small>{e(HOST_LABEL)}</small></div>{nav}"
                f"{switcher}<div class='foot'>{_i18n.tr('app.lan_note', lang)}</div></div>")
@@ -517,7 +531,7 @@ def page(title, body, active="/"):
         f"<meta name='theme-color' content='#15181c'><link rel='manifest' href='/manifest.webmanifest'>"
         f"<link rel='apple-touch-icon' href='/pwa/icon-192.png'>"
         f"<title>{title} · LocalHub</title>"
-        f"<style>{CSS}</style></head><body>{sidebar}<main>{body}</main>{tabbar}{_statusbar(lang)}{_DRAG_JS}</body></html>")
+        f"<style>{CSS}</style></head><body><a class='skiplink' href='#main'>{_i18n.tr('ui.skip_content')}</a>{sidebar}<main id='main'>{body}</main>{tabbar}{_statusbar(lang)}{_DRAG_JS}</body></html>")
     # користувацька тема вигляду (app_look) перекриває дефолти, якщо модуль є
     try:
         import app_look as _look

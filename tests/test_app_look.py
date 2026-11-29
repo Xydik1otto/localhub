@@ -127,8 +127,8 @@ def test_inject_inserts_style_before_head_close(look_env):
     assert "<style id='lh-look'>" in out
     assert "--acc:#aabbcc" in out                        # перевизначення змінної
     assert "flex-direction:row-reverse" in out           # сайдбар праворуч
-    assert ".sidegrip{right:auto;left:-3px}" in out      # ручка перетягування на внутрішньому краї
-    assert ".sbar{left:0;right:193px}" in out            # статус-бар не під сайдбаром
+    assert ".sidegrip{inset-inline-end:auto;inset-inline-start:0}" in out  # ручка на внутрішньому краї (логічні властивості, RTL-коректно)
+    assert ".sbar{inset-inline-start:0;inset-inline-end:calc(var(--side-w,192px) + 1px)}" in out  # статус-бар не під сайдбаром (var-ширина)
     # тег стоїть до закриття head і після базового стилю
     assert out.index("<style id='lh-look'>") < out.index("</head>")
     assert out.index("<style id='lh-look'>") > out.index(".x{}")
@@ -144,8 +144,8 @@ def test_inject_font_scale_and_sbar_top(look_env):
     L.look_save({"font_family": "mono", "font_scale": 1.2, "sbar_pos": "top"})
     css = L._look_css(L.look_load())
     assert "font-family:'JetBrains Mono'" in css
-    assert "html{font-size:120%}" in css
-    assert "body{font-size:18px}" in css                 # 15 * 1.2
+    assert "html{font-size:calc(15px * 1.2)}" in css     # 15px * масштаб (rem-база, без body-перевизначення)
+    assert "font-size:18px" not in css                   # px-масштаб прибрано на користь rem
     assert ".sbar{top:0;bottom:auto" in css
     assert ".side{top:31px;height:calc(100vh - 31px)}" in css
     assert "main{padding-top:53px}" in css

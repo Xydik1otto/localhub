@@ -879,14 +879,14 @@ def _safe_stem(name, limit=60):
 
 def load_meta():
     try:
-        return json.loads(META_FILE.read_text())
+        return json.loads(META_FILE.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
 def save_meta(m):
     tmp = META_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(META_FILE)
 
 

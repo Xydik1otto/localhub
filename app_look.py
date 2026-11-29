@@ -200,7 +200,7 @@ def look_load():
     """Читає DATA/look.json; при відсутності/пошкодженні — дефолти."""
     d = dict(DEFAULT_LOOK)
     try:
-        raw = json.loads(LOOK_FILE.read_text())
+        raw = json.loads(LOOK_FILE.read_text(encoding='utf-8'))
         if isinstance(raw, dict):
             d.update(raw)
     except OSError:          # немає файлу / немає доступу
@@ -219,7 +219,7 @@ def look_save(d):
     LOOK_FILE.parent.mkdir(parents=True, exist_ok=True)
     # pid у імені tmp — щоб два одночасні збереження не перетирали tmp один одного
     tmp = LOOK_FILE.with_name(f"{LOOK_FILE.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
     os.replace(tmp, LOOK_FILE)   # атомарно на рівні ФС
     return data
 
@@ -234,6 +234,7 @@ def _is_default(d):
 
 def _look_css(d):
     """Збирає CSS-оверрай зі збереженого вигляду (компактно, одним рядком на правило)."""
+    d = {**DEFAULT_LOOK, **(d if isinstance(d, dict) else {})}
     parts = []
     vars_ = []
     for key, var in (("accent", "--acc"), ("bg", "--bg"), ("side", "--side")):
@@ -246,21 +247,22 @@ def _look_css(d):
         parts.append(f"body{{font-family:{stack}}}")
     if d["font_scale"] != 1.0:
         s = d["font_scale"]
-        # масштаб на html (для rem-розмірів) + на body, бо базовий текст
-        # у common.CSS заданий у фіксованих px і сам по собі не масштабується
-        parts.append(f"html{{font-size:{s * 100:g}%}}")
-        parts.append(f"body{{font-size:{15 * s:g}px}}")
+        # масштаб через html: у common база html{font-size:15px}, усі текстові
+        # розміри в rem, тож 1rem = 15px * s масштабує весь інтерфейс одразу
+        parts.append(f"html{{font-size:calc(15px * {s:g})}}")
     if d["side_pos"] == "right" or d["sbar_pos"] == "top":
         rules = []
         if d["side_pos"] == "right":
             # сайдбар — перший елемент body, тому row-reverse ставить його праворуч;
-            # змінюємо лише межу та «ручку» перетягування (вона має стати на внутрішній край)
+            # змінюємо межу та «ручку» перетягування (вона має стати на внутрішній край).
+            # Логічні властивості (inset-inline-*) самі перевертаються в RTL, а офсет
+            # статус-бара рахується від тієї ж змінної --side-w, що й ширина сайдбара
             rules += [
                 "body{flex-direction:row-reverse}",
-                ".side{border-right:none;border-left:1px solid var(--bord)}",
-                ".sidegrip{right:auto;left:-3px}",
-                f".sbar{{left:0;right:{192 + 1}px}}",   # 192px сайдбар + 1px рамка
-                ".toast{left:18px;right:auto}",          # сповіщення теж не під сайдбаром
+                ".side{border-inline-end:none;border-inline-start:1px solid var(--bord)}",
+                ".sidegrip{inset-inline-end:auto;inset-inline-start:0}",
+                ".sbar{inset-inline-start:0;inset-inline-end:calc(var(--side-w,192px) + 1px)}",
+                ".toast{inset-inline-start:18px;inset-inline-end:auto}",  # не під сайдбаром
             ]
         if d["sbar_pos"] == "top":
             # статус-бар стає верхньою смугою: сайдбар і контент зсуваємо вниз,
@@ -327,12 +329,11 @@ _PREVIEW_JS = """
    // шрифт: порожній вибір = прибрати інлайн, лишити базовий/збережений стиль
    var f = val('l-font');
    if (f && FONTS[f]) body.style.fontFamily = FONTS[f]; else body.style.fontFamily = '';
-   // масштаб: на html (rem) і на body (бо базовий текст у common заданий у px)
+   // масштаб: на html — у common база 15px, текстові розміри в rem
    var s = parseFloat(val('l-scale')) || 1;
    var v = document.getElementById('l-scale-v');
    if (v) v.textContent = s.toFixed(2);
-   st.fontSize = (s * 100).toFixed(0) + '%';
-   body.style.fontSize = (15 * s).toFixed(1) + 'px';
+   st.fontSize = 'calc(15px * ' + s + ')';
    // розкладка
    var right = (document.querySelector('input[name=side_pos]:checked') || {}).value === 'right';
    var stop = (document.querySelector('input[name=sbar_pos]:checked') || {}).value === 'top';
@@ -345,12 +346,12 @@ _PREVIEW_JS = """
        side.style.height = stop ? 'calc(100vh - 31px)' : '';
      }
      if (grip) {
-       grip.style.right = right ? 'auto' : '';
-       grip.style.left = right ? '-3px' : '';
+       grip.style.insetInlineEnd = right ? 'auto' : '';
+       grip.style.insetInlineStart = right ? '-3px' : '';
      }
      if (sbar) {
-       sbar.style.left = right ? '0' : '';
-       sbar.style.right = right ? '193px' : '';
+       sbar.style.insetInlineStart = right ? '0' : '';
+       sbar.style.insetInlineEnd = right ? 'calc(var(--side-w,192px) + 1px)' : '';
        sbar.style.top = stop ? '0' : '';
        sbar.style.bottom = stop ? 'auto' : '';
        sbar.style.borderTop = stop ? 'none' : '';
@@ -392,7 +393,7 @@ def _look_body(d, msg=""):
             f"{note}"
             f"<div class='row'>"
             f"<form method='post' action='/look/save' id='lookform' class='card' "
-            f"style='flex:2;min-width:330px'>"
+            f"style='flex:2;max-width:100%'>"
             f"<h2 style='margin-top:0'>{e(_i18n.tr('look.h2_colors'))}</h2>"
             f"<div class='kv'><span>{e(_i18n.tr('look.lbl_accent'))}</span>"
             f"<input type='color' id='l-accent' name='accent' value='{accent_v}'></div>"
@@ -419,7 +420,7 @@ def _look_body(d, msg=""):
             f"</form>"
             f"<div class='card' style='flex:1;min-width:250px'>"
             f"<h2 style='margin-top:0'>{e(_i18n.tr('look.h2_preview'))}</h2>"
-            f"<p class='mut' style='font-size:12.5px'>{e(_i18n.tr('look.preview_note'))}</p>"
+            f"<p class='mut' style='font-size:0.8333rem'>{e(_i18n.tr('look.preview_note'))}</p>"
             f"<div style='border:1px solid var(--bord);border-radius:10px;padding:12px'>"
             f"<div class='kv'><span>{e(_i18n.tr('look.pv_service'))}</span><span><span class='dot up'></span>{e(_i18n.tr('look.pv_running'))}</span></div>"
             f"<div class='bar'><i style='width:62%'></i></div>"
