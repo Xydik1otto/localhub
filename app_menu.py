@@ -4,7 +4,9 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from common import NAV_GROUPS, e, head, page, session_ok, set_ip
+import i18n as _i18n
+from common import (NAV_GROUPS, head, nav_group_label, page,
+                    session_ok, set_ip)
 
 router = APIRouter()
 
@@ -14,13 +16,16 @@ def menu_page(req: Request):
     if not session_ok(req):
         return RedirectResponse("/login", 303)
     set_ip(req)
+    lang = _i18n._user_lang()
     parts = ""
     for gname, items in NAV_GROUPS:
         rows = ""
         for href, label, icon in items:
+            # NAV_GROUPS носять ключі i18n напряму (той самий механізм, що в common.page())
+            label = _i18n.tr(label, lang)
             rows += (f"<a class='mrow' href='{href}'>"
-                     f"<span class='ic'>{icon}</span><span>{e(label)}</span>"
+                     f"<span class='ic'>{icon}</span><span>{label}</span>"
                      f"</a>")
-        parts += (f"<div class='card' style='padding:8px 6px'><div class='gname'>{e(gname)}</div>{rows}</div>")
-    body = (head("Усі розділи", "Повне меню панелі — великі кнопки для телефона") + parts)
-    return page("Меню", body, "/menu")
+        parts += (f"<div class='card' style='padding:8px 6px'><div class='gname'>{nav_group_label(gname, lang)}</div>{rows}</div>")
+    body = (head(_i18n.tr('page.menu_title'), _i18n.tr('page.menu_sub')) + parts)
+    return page(_i18n.tr('page.menu'), body, "/menu")

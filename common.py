@@ -7,12 +7,14 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+import i18n as _i18n
+
 HOME = Path.home()
 DATA = HOME / "localhub" / "data"
 DATA.mkdir(parents=True, exist_ok=True)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
-PANEL_VERSION = "0.2.1"
+PANEL_VERSION = "0.2.21"
 PROCESS_T0 = time.time()          # для аптайму в статус-барі
 
 # ---------- крос-платформа ----------
@@ -23,7 +25,7 @@ IS_LINUX = _sys.platform.startswith("linux")
 IS_WINDOWS = _sys.platform == "win32"
 IS_MAC = _sys.platform == "darwin"
 PLATFORM_NAME = {"linux": "Linux", "win32": "Windows", "darwin": "macOS"}.get(
-    _sys.platform, _platform.system() or "невідома ОС")
+    _sys.platform, _platform.system() or _i18n.tr("sys.unknown_os"))
 
 try:                                  # psutil — опційний, дає портативні метрики
     import psutil as _psutil
@@ -221,7 +223,7 @@ CSS = """
 @font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-600-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD}
 body{background:var(--bg);color:var(--tx);font:15px/1.6 Inter,'Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;margin:0;display:flex;-webkit-font-smoothing:antialiased}
 a{color:var(--acc);text-decoration:none}a:hover{color:#93a7c4}a:visited{color:#93a7c4}
-.side{width:210px;background:var(--side);border-right:1px solid var(--bord);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#333b4c transparent}
+.side{width:210px;background:var(--side);border-inline-end:1px solid var(--bord);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#333b4c transparent}
 .side::-webkit-scrollbar{width:6px}
 .side::-webkit-scrollbar-thumb{background:#333b4c;border-radius:3px}
 .side::-webkit-scrollbar-track{background:transparent}
@@ -229,7 +231,7 @@ a{color:var(--acc);text-decoration:none}a:hover{color:#93a7c4}a:visited{color:#9
 .side form{flex-shrink:0}
 .logo{font-size:17px;font-weight:600;margin:2px 6px 16px}
 .logo small{display:block;color:var(--mut);font-size:11px;font-weight:400}
-.nav{display:block;padding:6px 10px 6px 24px;border-radius:8px;color:var(--tx);margin-bottom:1px;font-size:13.5px}
+.nav{display:block;padding:6px 10px;padding-inline-start:24px;border-radius:8px;color:var(--tx);margin-bottom:1px;font-size:13.5px}
 .nav:hover{background:#1b2029;text-decoration:none}
 .nav.on{background:#2b3545;color:#f0f3f8}
 .nav .ic{display:inline-block;width:20px;text-align:center}
@@ -241,7 +243,7 @@ a{color:var(--acc);text-decoration:none}a:hover{color:#93a7c4}a:visited{color:#9
 .navgroup>summary:hover{background:#1b2029;color:#c9d1e0}
 .side{width:192px}
 .side .foot{margin-top:18px;padding:8px 12px;color:var(--mut);font-size:11.5px;border-top:1px solid var(--bord)}
-.sidegrip{position:absolute;top:0;bottom:0;right:-3px;width:7px;cursor:col-resize;z-index:5}
+.sidegrip{position:absolute;top:0;bottom:0;inset-inline-end:-3px;width:7px;cursor:col-resize;z-index:5}
 body.dragging{cursor:col-resize;user-select:none}
 .side{position:relative}
 main{flex:1;padding:22px 26px;max-width:1150px}
@@ -255,7 +257,7 @@ h2{font-size:15.5px;margin:26px 0 4px;color:#aab3c5}
 .stat .v{font-size:21px;font-weight:600}
 .stat .l{color:var(--mut);font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:7px}
 .up{background:var(--ok)}.down{background:var(--bad)}
 .off{background:#565f6e}
 .kv{display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid #212734;padding:6px 2px;font-size:13.5px}
@@ -270,12 +272,12 @@ button.gray{background:#272d36;border-color:#3a424f;color:#c9cfd9}
 button.danger{background:#5a3030;border-color:#6d3a3a;color:#f0d4d2}
 button:disabled{opacity:.45;cursor:default}
 table{border-collapse:collapse;width:100%;font-size:13.5px}
-td,th{border-bottom:1px solid #212734;padding:7px 9px;text-align:left;vertical-align:top}
+td,th{border-bottom:1px solid #212734;padding:7px 9px;text-align:start;vertical-align:top}
 th{color:var(--mut);font-weight:500;font-size:12.5px}
 .badge{display:inline-block;padding:1px 9px;border-radius:20px;font-size:11.5px;background:#232a37;color:#aeb7c6}
 .badge.ok{background:#1e3527;color:#7cc792}.badge.warn{background:#3a3018;color:#d8b866}.badge.bad{background:#3d2323;color:#dd8a84}
 [data-tip]{position:relative;cursor:help}
-[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:9;background:#262c36;border:1px solid #3a424f;color:#dadee4;padding:7px 10px;border-radius:8px;font-size:12px;width:280px;white-space:normal;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:9;background:#262c36;border:1px solid #3a424f;color:#dadee4;padding:7px 10px;border-radius:8px;font-size:12px;width:280px;white-space:normal;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 .mut{color:var(--mut)}.err{color:var(--bad)}.ok{color:var(--ok)}
 form.inline{display:inline}
 .top-note{background:#20242c;border:1px solid #3a424f;border-radius:10px;padding:10px 14px;margin:10px 0 0}
@@ -284,7 +286,7 @@ pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10
 .mrow:last-child{border-bottom:none}
 .mrow:hover{background:#232932;text-decoration:none}
 .mrow .ic{width:24px;text-align:center;color:var(--mut)}
-.mrow .arr{margin-left:auto;color:var(--mut)}
+.mrow .arr{margin-inline-start:auto;color:var(--mut)}
 .gname{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;padding:8px 12px 4px;font-weight:600}
 @media(max-width:1200px){main{padding:18px}.grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
 @media(max-width:820px){body{flex-direction:column}.side{display:none}main{padding:14px 14px 74px}.card{overflow-x:auto}.tabs{display:flex}.row{gap:10px}.card{padding:12px}td,th{padding:9px 8px}input,button,select,textarea{min-height:42px;font-size:15.5px}.stat .v{font-size:19px}}
@@ -295,12 +297,12 @@ pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10
 .tabs{display:none}
 @media(max-width:820px){main{max-width:100%}}
 /* статус-бар версії (тільки десктоп; на мобілці внизу таб-бар) */
-.sbar{position:fixed;left:193px;right:0;bottom:0;z-index:40;display:flex;justify-content:space-between;align-items:center;gap:14px;background:#191d22;border-top:1px solid var(--bord);padding:5px 16px;font-size:12px;color:var(--mut);overflow:hidden;white-space:nowrap}
+.sbar{position:fixed;inset-inline-start:193px;inset-inline-end:0;bottom:0;z-index:40;display:flex;justify-content:space-between;align-items:center;gap:14px;background:#191d22;border-top:1px solid var(--bord);padding:5px 16px;font-size:12px;color:var(--mut);overflow:hidden;white-space:nowrap}
 .sbar b{color:var(--tx);font-weight:600}
 .sbar a{color:var(--warn)}
 .sbar .warn{color:var(--warn)}
 .sbar .acc-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--warn)}
-.toast{position:fixed;right:18px;bottom:58px;z-index:60;background:#232830;border:1px solid #4a5d7d;border-radius:12px;padding:12px 14px;max-width:320px;box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:13.5px;line-height:1.5}
+.toast{position:fixed;inset-inline-end:18px;bottom:58px;z-index:60;background:#232830;border:1px solid #4a5d7d;border-radius:12px;padding:12px 14px;max-width:320px;box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:13.5px;line-height:1.5}
 .toast .tbtns{display:flex;gap:8px;margin-top:10px}
 .toast button{padding:6px 12px;font-size:13px}
 @media(min-width:821px){main{padding-bottom:52px}}
@@ -308,39 +310,38 @@ pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10
 @media(max-width:480px){.stat{min-width:100%}.grid{grid-template-columns:1fr}input,select,textarea{width:100%!important;min-width:0}.row{flex-direction:column}h1{font-size:19px}}
 """
 
-# Розділи меню: заголовок -> [(посилання, підпис, іконка), ...] — іконки порожні:
-# вигляд без смайлів/піктограм, тільки текст (іконковий слот лишено для сумісності)
+# Розділи меню: заголовок (ключ i18n) -> [(посилання, ключ назви, іконка), ...]
+# — іконки порожні: вигляд без смайлів/піктограм, тільки текст
+# (іконковий слот лишено для сумісності)
 NAV_GROUPS = [
-    ("Головне", [("/", "Дашборд", ""), ("/services", "Сервіси", ""),
-                 ("/disks", "Диски", ""), ("/uptime", "Моніторинг", ""),
-                 ("/stats", "Статистика", ""), ("/console", "Консоль", "")]),
-    ("ШІ-стек", [("/models", "Моделі", ""), ("/swap", "Swap моделей", ""),
-                 ("/catalog", "Каталог", ""), ("/bench", "Бенчмарки", ""),
-                 ("/datasets", "Датасети", ""), ("/genlog", "Журнал генерацій", ""),
-                 ("/chat", "Чат", ""),
-                 ("/rag", "База знань", ""), ("/apigw", "API-шлюз", ""),
-                 ("/usage", "Використання", "")]),
-    ("Оновлення і дані", [("/install", "Встановлення", ""),
-                          ("/service-updates", "Безпечні оновлення", ""),
-                          ("/updates", "Оновлення", ""), ("/backup", "Резервні копії", ""),
-                          ("/offsite", "Оффсайт-бекапи", "")]),
-    ("Доступ і безпека", [("/keys", "SSH-ключі", ""), ("/security", "Безпека", ""),
-                          ("/bots", "Боти/сканери", ""), ("/creds", "Паролі сервісів", ""),
-                          ("/audit", "Аудит", ""), ("/users", "Користувачі", "")]),
-    ("Інфраструктура", [("/proxy", "Reverse proxy", ""), ("/composer", "Compose-редактор", ""),
-                        ("/docker", "Docker-керування", ""), ("/alerts", "Сповіщення", ""),
-                        ("/notify", "Хаб сповіщень", "")]),
-    ("Панель", [("/settings", "Налаштування", ""), ("/bugs", "Баг-репорти", ""),
-                ("/look", "Вигляд", ""), ("/updates/panel", "Оновлення панелі", ""),
-                ("/pwa", "PWA", "")]),
+    ("nav.group_main", [("/", "nav.dash", ""), ("/services", "nav.services", ""),
+                        ("/disks", "nav.disks", ""), ("/uptime", "nav.uptime", ""),
+                        ("/stats", "nav.stats", ""), ("/console", "nav.console", "")]),
+    ("nav.group_ai", [("/models", "nav.models", ""), ("/swap", "nav.swap", ""),
+                      ("/catalog", "nav.catalog", ""), ("/bench", "nav.bench", ""),
+                      ("/datasets", "nav.datasets", ""), ("/genlog", "nav.genlog", ""),
+                      ("/chat", "nav.chat", ""),
+                      ("/rag", "nav.rag", ""), ("/apigw", "nav.apigw", ""),
+                      ("/usage", "nav.usage", "")]),
+    ("nav.group_data", [("/install", "nav.install", ""),
+                        ("/service-updates", "nav.service_updates", ""),
+                        ("/updates", "nav.updates", ""), ("/backup", "nav.backup", ""),
+                        ("/offsite", "nav.offsite", "")]),
+    ("nav.group_access", [("/keys", "nav.keys", ""), ("/security", "nav.security", ""),
+                          ("/bots", "nav.bots", ""), ("/creds", "nav.creds", ""),
+                          ("/audit", "nav.audit", ""), ("/users", "nav.users", "")]),
+    ("nav.group_infra", [("/proxy", "nav.proxy", ""), ("/composer", "nav.composer", ""),
+                         ("/docker", "nav.docker", ""), ("/alerts", "nav.alerts", ""),
+                         ("/notify", "nav.notify", "")]),
+    ("nav.group_panel", [("/settings", "nav.settings", ""), ("/bugs", "nav.bugs", ""),
+                         ("/look", "nav.look", ""), ("/updates/panel", "nav.panel_updates", ""),
+                         ("/pwa", "nav.pwa", "")]),
 ]
 
 def _flat_nav():
     return [it for _g, items in NAV_GROUPS for it in items]
 
 NAV = _flat_nav()  # сумісність: плаский список для старих імпортів
-
-import i18n as _i18n
 
 _NAV_KEYS = {"/": "nav.dash", "/models": "nav.models", "/catalog": "nav.catalog",
              "/datasets": "nav.datasets", "/services": "nav.services", "/install": "nav.install",
@@ -374,12 +375,9 @@ def tr_maybe(v, lang=None):
     key = _TXT_KEYS.get(v)
     return _i18n.tr(key, lang) if key else v
 
-def nav_group_label(gname, lang=None):
-    """Заголовок розділу меню: відомі групи -> ключ i18n, інакше — як є."""
-    gkey = {"Головне": "nav.group_main", "ШІ-стек": "nav.group_ai",
-            "Оновлення і дані": "nav.group_data", "Доступ і безпека": "nav.group_access",
-            "Інфраструктура": "nav.group_infra", "Панель": "nav.group_panel"}.get(gname)
-    return _i18n.tr(gkey, lang) if gkey else gname
+def nav_group_label(gkey, lang=None):
+    """Заголовок розділу меню: у NAV_GROUPS групи носять ключ i18n напряму."""
+    return _i18n.tr(gkey, lang)
 
 LANGS_UI = lambda lang: "".join(f"<option value='{c}'{' selected' if c == lang else ''}>{_i18n.NAMES[c]}</option>"
                    for c in _i18n.SUPPORTED)
@@ -486,7 +484,7 @@ def page(title, body, active="/"):
         has_active = any(h == active for h, _t, _i in items)
         rows = ""
         for href, t, icon in items:
-            label = _i18n.tr(_NAV_KEYS.get(href, href), lang)
+            label = _i18n.tr(t, lang)
             cls = "nav on" if href == active else "nav"
             # іконковий слот лишається в розмітці для сумісності, але без іконок він порожній
             if icon:

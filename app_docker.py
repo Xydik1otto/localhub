@@ -15,11 +15,47 @@ import subprocess
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+import i18n as _i18n
 from common import DOCKER_WHITELIST, HOST_IP, audit, e, head, page, run_cmd, session_ok, set_ip
 
 router = APIRouter()
 PANEL_PORT = 8090
 NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,60}$")
+
+# ключі інтерфейсу модуля (10 мов; uk — дослівні рядки з попереднього коду)
+_i18n.register("docker", {
+    "badge_service":  {"uk": "сервіс", "en": "service", "zh": "服务", "hi": "सेवा", "es": "servicio", "fr": "service", "ar": "خدمة", "pt": "serviço", "de": "Dienst", "ja": "サービス"},
+    "logs_btn":       {"uk": "Логи", "en": "Logs", "zh": "日志", "hi": "लॉग", "es": "Registros", "fr": "Journaux", "ar": "السجلات", "pt": "Logs", "de": "Logs", "ja": "ログ"},
+    "tip_stop":       {"uk": "Зупинити", "en": "Stop", "zh": "停止", "hi": "रोकें", "es": "Detener", "fr": "Arrêter", "ar": "إيقاف", "pt": "Parar", "de": "Anhalten", "ja": "停止"},
+    "tip_start":      {"uk": "Запустити", "en": "Start", "zh": "启动", "hi": "शुरू करें", "es": "Iniciar", "fr": "Démarrer", "ar": "تشغيل", "pt": "Iniciar", "de": "Starten", "ja": "起動"},
+    "tip_logs":       {"uk": "Логи (останні 80)", "en": "Logs (last 80)", "zh": "日志（最近 80 行）", "hi": "लॉग (अंतिम 80)", "es": "Registros (últimos 80)", "fr": "Journaux (80 derniers)", "ar": "السجلات (آخر 80)", "pt": "Logs (últimas 80)", "de": "Logs (letzte 80)", "ja": "ログ（直近80）"},
+    "unavailable":    {"uk": "docker недоступний", "en": "docker unavailable", "zh": "docker 不可用", "hi": "docker अनुपलब्ध", "es": "docker no disponible", "fr": "docker indisponible", "ar": "docker غير متاح", "pt": "docker indisponível", "de": "docker nicht verfügbar", "ja": "docker 利用不可"},
+    "unavailable_out":{"uk": "docker недоступний: {out}", "en": "docker unavailable: {out}", "zh": "docker 不可用：{out}", "hi": "docker अनुपलब्ध: {out}", "es": "docker no disponible: {out}", "fr": "docker indisponible : {out}", "ar": "docker غير متاح: {out}", "pt": "docker indisponível: {out}", "de": "docker nicht verfügbar: {out}", "ja": "docker 利用不可: {out}"},
+    "no_images":      {"uk": "Немає образів", "en": "No images", "zh": "没有镜像", "hi": "कोई इमेज नहीं", "es": "No hay imágenes", "fr": "Aucune image", "ar": "لا توجد صور", "pt": "Sem imagens", "de": "Keine Images", "ja": "イメージがありません"},
+    "not_found":      {"uk": "не знайдено", "en": "not found", "zh": "未找到", "hi": "नहीं मिला", "es": "no encontrado", "fr": "introuvable", "ar": "غير موجود", "pt": "não encontrado", "de": "nicht gefunden", "ja": "見つかりません"},
+    "none_rules":     {"uk": "немає", "en": "none", "zh": "无", "hi": "कोई नहीं", "es": "ninguno", "fr": "aucun", "ar": "لا شيء", "pt": "nenhum", "de": "keine", "ja": "なし"},
+    "save_hint":      {"uk": "auto-persist: додай у /etc/iptables/rules.v4 (iptables-persistent) або netfilter-persistent save", "en": "auto-persist: add to /etc/iptables/rules.v4 (iptables-persistent) or run netfilter-persistent save", "zh": "auto-persist：添加到 /etc/iptables/rules.v4（iptables-persistent）或执行 netfilter-persistent save", "hi": "auto-persist: /etc/iptables/rules.v4 में जोड़ें (iptables-persistent) या netfilter-persistent save चलाएँ", "es": "auto-persist: añade a /etc/iptables/rules.v4 (iptables-persistent) o ejecuta netfilter-persistent save", "fr": "auto-persist : ajoutez dans /etc/iptables/rules.v4 (iptables-persistent) ou lancez netfilter-persistent save", "ar": "auto-persist: أضِف إلى /etc/iptables/rules.v4 (iptables-persistent) أو نفّذ netfilter-persistent save", "pt": "auto-persist: adicione em /etc/iptables/rules.v4 (iptables-persistent) ou execute netfilter-persistent save", "de": "auto-persist: in /etc/iptables/rules.v4 ergänzen (iptables-persistent) oder netfilter-persistent save ausführen", "ja": "auto-persist: /etc/iptables/rules.v4 に追加（iptables-persistent）、または netfilter-persistent save を実行"},
+    "note_restart":   {"uk": "Контейнер перезапущено.", "en": "Container restarted.", "zh": "容器已重启。", "hi": "कंटेनर पुनरारंभ हुआ।", "es": "Contenedor reiniciado.", "fr": "Conteneur redémarré.", "ar": "تمت إعادة تشغيل الحاوية.", "pt": "Contêiner reiniciado.", "de": "Container neu gestartet.", "ja": "コンテナを再起動しました。"},
+    "note_stopped":   {"uk": "Контейнер зупинено.", "en": "Container stopped.", "zh": "容器已停止。", "hi": "कंटेनर रुक गया।", "es": "Contenedor detenido.", "fr": "Conteneur arrêté.", "ar": "تم إيقاف الحاوية.", "pt": "Contêiner parado.", "de": "Container gestoppt.", "ja": "コンテナを停止しました。"},
+    "note_started":   {"uk": "Контейнер запущено.", "en": "Container started.", "zh": "容器已启动。", "hi": "कंटेनर शुरू हुआ।", "es": "Contenedor iniciado.", "fr": "Conteneur démarré.", "ar": "تم تشغيل الحاوية.", "pt": "Contêiner iniciado.", "de": "Container gestartet.", "ja": "コンテナを起動しました。"},
+    "note_isol_ok":   {"uk": "Правило ізоляції застосовано (до ребуту).", "en": "Isolation rule applied (until reboot).", "zh": "隔离规则已应用（重启前有效）。", "hi": "आइसोलेशन नियम लागू हुआ (रीबूट तक)।", "es": "Regla de aislamiento aplicada (hasta el reinicio).", "fr": "Règle d'isolation appliquée (jusqu'au redémarrage).", "ar": "تم تطبيق قاعدة العزل (حتى إعادة التشغيل).", "pt": "Regra de isolamento aplicada (até a reinicialização).", "de": "Isolationsregel angewendet (bis zum Neustart).", "ja": "分離ルールを適用しました（再起動まで有効）。"},
+    "note_isol_err":  {"uk": "Не вдалося застосувати правило (потрібен root: sudo або CAP_NET_ADMIN).", "en": "Could not apply the rule (root required: sudo or CAP_NET_ADMIN).", "zh": "未能应用规则（需要 root：sudo 或 CAP_NET_ADMIN）。", "hi": "नियम लागू नहीं हो सका (root चाहिए: sudo या CAP_NET_ADMIN)।", "es": "No se pudo aplicar la regla (se requiere root: sudo o CAP_NET_ADMIN).", "fr": "Impossible d'appliquer la règle (root requis : sudo ou CAP_NET_ADMIN).", "ar": "تعذر تطبيق القاعدة (يلزم root: sudo أو CAP_NET_ADMIN).", "pt": "Não foi possível aplicar a regra (requer root: sudo ou CAP_NET_ADMIN).", "de": "Regel konnte nicht angewendet werden (root nötig: sudo oder CAP_NET_ADMIN).", "ja": "ルールを適用できませんでした（root が必要：sudo または CAP_NET_ADMIN）。"},
+    "isol_title":     {"uk": "Ізоляція панелі від контейнерів", "en": "Panel isolation from containers", "zh": "面板与容器的隔离", "hi": "कंटेनरों से पैनल का आइसोलेशन", "es": "Aislamiento del panel de los contenedores", "fr": "Isolation du panneau vis-à-vis des conteneurs", "ar": "عزل اللوحة عن الحاويات", "pt": "Isolamento do painel dos contêineres", "de": "Isolierung des Panels von Containern", "ja": "パネルとコンテナの分離"},
+    "isol_panel":     {"uk": "Панель: {ip}:{port}. Docker-підмережі: ", "en": "Panel: {ip}:{port}. Docker subnets: ", "zh": "面板：{ip}:{port}。Docker 子网：", "hi": "पैनल: {ip}:{port}. Docker सबनेट: ", "es": "Panel: {ip}:{port}. Subredes Docker: ", "fr": "Panneau : {ip}:{port}. Sous-réseaux Docker : ", "ar": "اللوحة: {ip}:{port}. شبكات Docker الفرعية: ", "pt": "Painel: {ip}:{port}. Sub-redes Docker: ", "de": "Panel: {ip}:{port}. Docker-Subnetze: ", "ja": "パネル: {ip}:{port}。Dockerサブネット: "},
+    "isol_state":     {"uk": "Стан правила DOCKER-USER:", "en": "DOCKER-USER rule state:", "zh": "DOCKER-USER 规则状态：", "hi": "DOCKER-USER नियम की स्थिति:", "es": "Estado de la regla DOCKER-USER:", "fr": "État de la règle DOCKER-USER :", "ar": "حالة قاعدة DOCKER-USER:", "pt": "Estado da regra DOCKER-USER:", "de": "Status der DOCKER-USER-Regel:", "ja": "DOCKER-USERルールの状態:"},
+    "isol_btn_check": {"uk": "Перевірити/додати правило", "en": "Check/add rule", "zh": "检查/添加规则", "hi": "नियम जाँचें/जोड़ें", "es": "Comprobar/añadir regla", "fr": "Vérifier/ajouter la règle", "ar": "تحقق/أضف القاعدة", "pt": "Verificar/adicionar regra", "de": "Regel prüfen/hinzufügen", "ja": "ルールを確認/追加"},
+    "isol_btn_add":   {"uk": "Додати відсутні підмережі", "en": "Add missing subnets", "zh": "添加缺失的子网", "hi": "गायब सबनेट जोड़ें", "es": "Añadir subredes faltantes", "fr": "Ajouter les sous-réseaux manquants", "ar": "أضف الشبكات الفرعية الناقصة", "pt": "Adicionar sub-redes ausentes", "de": "Fehlende Subnetze hinzufügen", "ja": "不足するサブネットを追加"},
+    "isol_reboot":    {"uk": "Правило живе до ребуту; ", "en": "The rule lives until reboot; ", "zh": "规则重启后失效；", "hi": "नियम रीबूट तक रहता है; ", "es": "La regla vive hasta el reinicio; ", "fr": "La règle vit jusqu'au redémarrage ; ", "ar": "القاعدة تعمل حتى إعادة التشغيل؛ ", "pt": "A regra vive até a reinicialização; ", "de": "Die Regel gilt bis zum Neustart; ", "ja": "ルールは再起動まで有効；"},
+    "h_containers":   {"uk": "Контейнери (всі)", "en": "Containers (all)", "zh": "容器（全部）", "hi": "कंटेनर (सभी)", "es": "Contenedores (todos)", "fr": "Conteneurs (tous)", "ar": "الحاويات (الكل)", "pt": "Contêineres (todos)", "de": "Container (alle)", "ja": "コンテナ（すべて）"},
+    "h_images":       {"uk": "Образи", "en": "Images", "zh": "镜像", "hi": "इमेज", "es": "Imágenes", "fr": "Images", "ar": "الصور", "pt": "Imagens", "de": "Images", "ja": "イメージ"},
+    "h_volumes":      {"uk": "Томи", "en": "Volumes", "zh": "卷", "hi": "वॉल्यूम", "es": "Volúmenes", "fr": "Volumes", "ar": "الأحجام", "pt": "Volumes", "de": "Volumes", "ja": "ボリューム"},
+    "th_name":        {"uk": "Імʼя", "en": "Name", "zh": "名称", "hi": "नाम", "es": "Nombre", "fr": "Nom", "ar": "الاسم", "pt": "Nome", "de": "Name", "ja": "名前"},
+    "th_image":       {"uk": "Образ", "en": "Image", "zh": "镜像", "hi": "इमेज", "es": "Imagen", "fr": "Image", "ar": "الصورة", "pt": "Imagem", "de": "Image", "ja": "イメージ"},
+    "th_size":        {"uk": "Розмір", "en": "Size", "zh": "大小", "hi": "आकार", "es": "Tamaño", "fr": "Taille", "ar": "الحجم", "pt": "Tamanho", "de": "Größe", "ja": "サイズ"},
+    "th_id":          {"uk": "ID", "en": "ID", "zh": "ID", "hi": "ID", "es": "ID", "fr": "ID", "ar": "ID", "pt": "ID", "de": "ID", "ja": "ID"},
+    "back":           {"uk": "До Docker", "en": "Back to Docker", "zh": "返回 Docker", "hi": "Docker पर वापस", "es": "Volver a Docker", "fr": "Retour à Docker", "ar": "العودة إلى Docker", "pt": "Voltar ao Docker", "de": "Zurück zu Docker", "ja": "Docker に戻る"},
+    "logs_err":       {"uk": "помилка: {err}", "en": "error: {err}", "zh": "错误：{err}", "hi": "त्रुटि: {err}", "es": "error: {err}", "fr": "erreur : {err}", "ar": "خطأ: {err}", "pt": "erro: {err}", "de": "Fehler: {err}", "ja": "エラー: {err}"},
+})
 
 
 def _docker(argv: list, timeout=25) -> tuple[bool, str]:
@@ -100,28 +136,28 @@ def docker_page(req: Request, note: str = ""):
             dot = ("<span class='dot up'></span>" if running
                    else "<span class='dot down'></span>")
             in_wl = n in DOCKER_WHITELIST
-            mark = " <span class='badge'>сервіс</span>" if in_wl else ""
+            mark = f" <span class='badge'>{e(_i18n.tr('docker.badge_service'))}</span>" if in_wl else ""
             acts = ""
             # рестарт: для всіх, крім критичних системних (dockge сам не чіпаємо?
             # ні — dockge теж можна, це зворотний звʼязок веб-панелі)
             acts += ("<form class='inline' method='post' action='/docker/restart'>"
                      f"<input type='hidden' name='name' value='{e(n)}'>"
-                     "<button class='gray' title='Перезапустити'>Перезапустити</button></form>")
+                     f"<button class='gray' title='{e(_i18n.tr('ui.restart'))}'>{e(_i18n.tr('ui.restart'))}</button></form>")
             if running:
                 acts += ("<form class='inline' method='post' action='/docker/stop'>"
                          f"<input type='hidden' name='name' value='{e(n)}'>"
-                         "<button class='gray' title='Зупинити'>Стоп</button></form>")
+                         f"<button class='gray' title='{e(_i18n.tr('docker.tip_stop'))}'>{e(_i18n.tr('ui.stop'))}</button></form>")
             else:
                 acts += ("<form class='inline' method='post' action='/docker/start'>"
                          f"<input type='hidden' name='name' value='{e(n)}'>"
-                         "<button class='gray' title='Запустити'>Запуск</button></form>")
+                         f"<button class='gray' title='{e(_i18n.tr('docker.tip_start'))}'>{e(_i18n.tr('ui.start'))}</button></form>")
             acts += ("<form class='inline' method='get' action='/docker/logs'>"
                      f"<input type='hidden' name='name' value='{e(n)}'>"
-                     "<button class='gray' title='Логи (останні 80)'>Логи</button></form>")
+                     f"<button class='gray' title='{e(_i18n.tr('docker.tip_logs'))}'>{e(_i18n.tr('docker.logs_btn'))}</button></form>")
             crows += (f"<tr><td>{dot}<b>{e(n)}</b>{mark}</td><td>{e(status)}</td>"
                       f"<td class='mut'>{e(image[:42])}</td><td>{acts}</td></tr>")
     else:
-        crows = f"<tr><td colspan='4' class='mut'>docker недоступний: {e(out[:80])}</td></tr>"
+        crows = f"<tr><td colspan='4' class='mut'>{_i18n.tr('docker.unavailable_out').format(out=e(out[:80]))}</td></tr>"
 
     # --- образи ---
     oki, outi = _docker(["images", "--format", "{{.Repository}}:{{.Tag}}|{{.Size}}|{{.ID}}"])
@@ -132,9 +168,9 @@ def docker_page(req: Request, note: str = ""):
             rep, size, iid = line.split("|", 2)
             irows += f"<tr><td>{e(rep)}</td><td class='mut'>{e(size)}</td><td class='mut'>{e(iid[:12])}</td></tr>"
         if not imgs:
-            irows = "<tr><td colspan='3' class='mut'>Немає образів</td></tr>"
+            irows = f"<tr><td colspan='3' class='mut'>{e(_i18n.tr('docker.no_images'))}</td></tr>"
     else:
-        irows = f"<tr><td colspan='3' class='mut'>docker недоступний</td></tr>"
+        irows = f"<tr><td colspan='3' class='mut'>{e(_i18n.tr('docker.unavailable'))}</td></tr>"
 
     # --- томи ---
     okv, outv = _docker(["volume", "ls", "--format", "{{.Name}}"])
@@ -146,37 +182,36 @@ def docker_page(req: Request, note: str = ""):
     for cidr in st["cidrs"]:
         nro += f"<li><code>{e(cidr)}</code></li>"
     if not nro:
-        nro = "<li class='mut'>не знайдено</li>"
-    rules_txt = "<br>".join(f"<code>{e(r.strip())}</code>" for r in st["rules"]) or "<span class='mut'>немає</span>"
+        nro = f"<li class='mut'>{e(_i18n.tr('docker.not_found'))}</li>"
+    rules_txt = "<br>".join(f"<code>{e(r.strip())}</code>" for r in st["rules"]) or f"<span class='mut'>{e(_i18n.tr('docker.none_rules'))}</span>"
     isol_active = bool(st["rules"])
-    save_hint = ("auto-persist: додай у /etc/iptables/rules.v4 "
-                 "(iptables-persistent) або netfilter-persistent save")
 
-    note_html = {"restart_ok": "<div class='top-note ok'>Контейнер перезапущено.</div>",
-                 "stopped": "<div class='top-note ok'>Контейнер зупинено.</div>",
-                 "started": "<div class='top-note ok'>Контейнер запущено.</div>",
-                 "isol_ok": "<div class='top-note ok'>Правило ізоляції застосовано (до ребуту).</div>",
-                 "isol_err": "<div class='top-note err'>Не вдалося застосувати правило (потрібен root: sudo або CAP_NET_ADMIN).</div>"}.get(note, "")
+    note_html = {"restart_ok": f"<div class='top-note ok'>{e(_i18n.tr('docker.note_restart'))}</div>",
+                 "stopped": f"<div class='top-note ok'>{e(_i18n.tr('docker.note_stopped'))}</div>",
+                 "started": f"<div class='top-note ok'>{e(_i18n.tr('docker.note_started'))}</div>",
+                 "isol_ok": f"<div class='top-note ok'>{e(_i18n.tr('docker.note_isol_ok'))}</div>",
+                 "isol_err": f"<div class='top-note err'>{e(_i18n.tr('docker.note_isol_err'))}</div>"}.get(note, "")
 
-    flash_isol = (f"<div class='card'><b>Ізоляція панелі від контейнерів</b><br>"
-                  f"<span class='mut'>Панель: {e(HOST_IP)}:{PANEL_PORT}. Docker-підмережі: "
+    btn_isol = (_i18n.tr('docker.isol_btn_check') if not isol_active
+                else _i18n.tr('docker.isol_btn_add'))
+    flash_isol = (f"<div class='card'><b>{e(_i18n.tr('docker.isol_title'))}</b><br>"
+                  f"<span class='mut'>{_i18n.tr('docker.isol_panel').format(ip=e(HOST_IP), port=PANEL_PORT)}"
                   f"</span><ul style='margin:6px 0'>{nro}</ul>"
-                  f"<span class='mut'>Стан правила DOCKER-USER:</span> {rules_txt}<br>"
+                  f"<span class='mut'>{e(_i18n.tr('docker.isol_state'))}</span> {rules_txt}<br>"
                   f"<form class='inline' method='post' action='/docker/isol'>"
-                  f"<button>{'Перевірити/додати правило' if not isol_active else 'Додати відсутні підмережі'}</button></form> "
-                  f"<span class='mut'>Правило живе до ребуту; {e(save_hint)}</span></div>")
+                  f"<button>{e(btn_isol)}</button></form> "
+                  f"<span class='mut'>{_i18n.tr('docker.isol_reboot')}{e(_i18n.tr('docker.save_hint'))}</span></div>")
 
-    body = (head("Docker — повне керування",
-                 "Усі контейнери/образи/томи (не лише білий список). «сервіс» — сервіси з дашборда.")
+    body = (head(_i18n.tr('page.docker_title'), _i18n.tr('page.docker_sub'))
             + note_html
             + flash_isol
-            + "<h2>Контейнери (всі)</h2>"
-            + f"<div class='card'><table><tr><th>Імʼя</th><th>Статус</th><th>Образ</th><th>Дії</th></tr>{crows}</table></div>"
-            + "<h2>Образи</h2>"
-            + f"<div class='card'><table><tr><th>Образ</th><th>Розмір</th><th>ID</th></tr>{irows}</table></div>"
-            + "<h2>Томи</h2>"
+            + f"<h2>{e(_i18n.tr('docker.h_containers'))}</h2>"
+            + f"<div class='card'><table><tr><th>{e(_i18n.tr('docker.th_name'))}</th><th>{e(_i18n.tr('ui.status'))}</th><th>{e(_i18n.tr('docker.th_image'))}</th><th>{e(_i18n.tr('ui.actions'))}</th></tr>{crows}</table></div>"
+            + f"<h2>{e(_i18n.tr('docker.h_images'))}</h2>"
+            + f"<div class='card'><table><tr><th>{e(_i18n.tr('docker.th_image'))}</th><th>{e(_i18n.tr('docker.th_size'))}</th><th>{e(_i18n.tr('docker.th_id'))}</th></tr>{irows}</table></div>"
+            + f"<h2>{e(_i18n.tr('docker.h_volumes'))}</h2>"
             + "<div class='card'><div class='kv'>" + e(", ".join(vols)) + "</div></div>")
-    return page("Docker", body, "/docker")
+    return page(_i18n.tr('page.docker'), body, "/docker")
 
 
 def _act(req: Request, name: str, verb: str, redirect_note: str):
@@ -213,10 +248,10 @@ def docker_logs(req: Request, name: str = ""):
     if not NAME_RE.match(name or ""):
         return RedirectResponse("/docker", 303)
     ok, out = _docker(["logs", "--tail", "80", name], timeout=40)
-    pre = e(out[:12000]) if ok else f"помилка: {e(out[:200])}"
-    back = "<p style='margin:0 0 10px'><a class='gray' style='display:inline-block;padding:8px 14px;border:1px solid #333b4c;border-radius:9px;text-decoration:none' href='/docker'>До Docker</a></p>"
-    body = head(f"Логи: {name}", "") + back + f"<div class='card'><pre style='max-height:520px;overflow:auto'>{pre}</pre></div>"
-    return page(f"Логи {name}", body, "/docker")
+    pre = e(out[:12000]) if ok else _i18n.tr('docker.logs_err').format(err=e(out[:200]))
+    back = f"<p style='margin:0 0 10px'><a class='gray' style='display:inline-block;padding:8px 14px;border:1px solid #333b4c;border-radius:9px;text-decoration:none' href='/docker'>{e(_i18n.tr('docker.back'))}</a></p>"
+    body = head(_i18n.tr('page.docker_logs_title').format(name=name), "") + back + f"<div class='card'><pre style='max-height:520px;overflow:auto'>{pre}</pre></div>"
+    return page(_i18n.tr('page.docker_logs').format(name=name), body, "/docker")
 
 
 @router.post("/docker/isol")

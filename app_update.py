@@ -20,8 +20,198 @@ from urllib.request import Request as _Req, urlopen as _urlopen
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
+import i18n as _i18n
 from common import (DATA, IS_LINUX, IS_WINDOWS, OLLAMA, PANEL_VERSION, audit, e,
                     fmt_size, head, ollama_api, page, run_cmd, session_ok, set_ip)
+
+# ---------- i18n: ключі модуля update (реєстрація на рівні імпорту) ----------
+_i18n.register("update", {
+    "sub": {"uk": "Пасивна перевірка нових версій моделей, панелі та системи",
+            "en": "Passive check for new versions of models, the panel and the system",
+            "zh": "被动检查模型、面板与系统的新版本",
+            "hi": "मॉडल, पैनल और सिस्टम के नए संस्करणों की निष्क्रिय जाँच",
+            "es": "Comprobación pasiva de nuevas versiones de modelos, del panel y del sistema",
+            "fr": "Vérification passive des nouvelles versions des modèles, du panneau et du système",
+            "ar": "تحقق سلبي من الإصدارات الجديدة للنماذج واللوحة والنظام",
+            "pt": "Verificação passiva de novas versões de modelos, do painel e do sistema",
+            "de": "Passive Prüfung auf neue Versionen von Modellen, Panel und System",
+            "ja": "モデル・パネル・システムの新バージョンを受動的に確認します"},
+    "note_passive": {"uk": "Оновлення не качаються автоматично — канал вузький (~0.3 МБ/с). Панель лише повідомляє про наявність нових версій; завантаження — тільки вручну, кнопкою.",
+                     "en": "Updates are never downloaded automatically — the channel is narrow (~0.3 MB/s). The panel only reports that new versions exist; downloading is manual only, via the button.",
+                     "zh": "更新永远不会自动下载——通道狭窄（约 0.3 MB/s）。面板只提示存在新版本；下载只能通过按钮手动进行。",
+                     "hi": "अपडेट कभी स्वतः डाउनलोड नहीं होते — चैनल धीमा है (~0.3 MB/s)। पैनल केवल नए संस्करणों की उपलब्धता बताता है; डाउनलोड केवल बटन से मैन्युअल रूप से होता है।",
+                     "es": "Las actualizaciones nunca se descargan automáticamente — el canal es lento (~0,3 MB/s). El panel solo avisa de que existen versiones nuevas; la descarga es únicamente manual, con el botón.",
+                     "fr": "Les mises à jour ne sont jamais téléchargées automatiquement — le canal est lent (~0,3 Mo/s). Le panneau signale seulement la présence de nouvelles versions ; le téléchargement se fait manuellement, via le bouton.",
+                     "ar": "لا يتم تنزيل التحديثات تلقائيًا أبدًا — القناة بطيئة (~0.3 ميجابايت/ث). تُعلم اللوحة فقط بوجود إصدارات جديدة؛ التنزيل يدوي فقط، عبر الزر.",
+                     "pt": "As atualizações nunca são descarregadas automaticamente — o canal é lento (~0,3 MB/s). O painel apenas informa que existem versões novas; a descarga é só manual, pelo botão.",
+                     "de": "Updates werden nie automatisch geladen — die Leitung ist schmal (~0,3 MB/s). Das Panel meldet nur, dass es neue Versionen gibt; das Laden erfolgt nur manuell über die Schaltfläche.",
+                     "ja": "更新が自動ダウンロードされることはありません（回線は遅く、約0.3 MB/s）。パネルは新しいバージョンの存在を知らせるだけで、ダウンロードはボタンによる手動操作のみです。"},
+    "note_pull": {"uk": "Запущено завантаження <b>{name}</b> — прогрес у розділі «Моделі».",
+                  "en": "Download started for <b>{name}</b> — progress is in the «Models» section.",
+                  "zh": "已开始下载 <b>{name}</b> —— 进度见「模型」部分。",
+                  "hi": "<b>{name}</b> का डाउनलोड शुरू हो गया — प्रगति «मॉडल» अनुभाग में है।",
+                  "es": "Descarga iniciada de <b>{name}</b> — el progreso está en la sección «Modelos».",
+                  "fr": "Téléchargement de <b>{name}</b> lancé — la progression est dans la section « Modèles ».",
+                  "ar": "بدأ تنزيل <b>{name}</b> — التقدم في قسم «النماذج».",
+                  "pt": "Descarga de <b>{name}</b> iniciada — o progresso está na secção «Modelos».",
+                  "de": "Download von <b>{name}</b> gestartet — der Fortschritt ist im Bereich „Modelle“.",
+                  "ja": "<b>{name}</b> のダウンロードを開始しました —— 進捗は「モデル」セクションにあります。"},
+    "note_bad_name": {"uk": "Некоректне ім'я моделі або тегу.",
+                      "en": "Invalid model or tag name.",
+                      "zh": "模型名或标签无效。",
+                      "hi": "मॉडल या टैग का नाम अमान्य है।",
+                      "es": "Nombre de modelo o etiqueta no válido.",
+                      "fr": "Nom de modèle ou de tag invalide.",
+                      "ar": "اسم النموذج أو الوسم غير صالح.",
+                      "pt": "Nome de modelo ou etiqueta inválido.",
+                      "de": "Ungültiger Modell- oder Tag-Name.",
+                      "ja": "モデル名またはタグが不正です。"},
+    "btn_check": {"uk": "Перевірити оновлення", "en": "Check for updates", "zh": "检查更新",
+                  "hi": "अपडेट जाँचें", "es": "Buscar actualizaciones", "fr": "Vérifier les mises à jour",
+                  "ar": "التحقق من التحديثات", "pt": "Verificar atualizações", "de": "Auf Updates prüfen",
+                  "ja": "更新を確認"},
+    "h2_models": {"uk": "Моделі", "en": "Models", "zh": "模型", "hi": "मॉडल",
+                  "es": "Modelos", "fr": "Modèles", "ar": "النماذج", "pt": "Modelos",
+                  "de": "Modelle", "ja": "モデル"},
+    "h2_sys": {"uk": "Панель і система", "en": "Panel and system", "zh": "面板与系统",
+               "hi": "पैनल और सिस्टम", "es": "Panel y sistema", "fr": "Panneau et système",
+               "ar": "اللوحة والنظام", "pt": "Painel e sistema", "de": "Panel und System",
+               "ja": "パネルとシステム"},
+    "models_count": {"uk": "({n}, чек — до {max} найновіших)",
+                     "en": "({n}, the check covers up to {max} newest)",
+                     "zh": "（{n}，检查最近 {max} 个）",
+                     "hi": "({n}, जाँच — नवीनतम {max} तक)",
+                     "es": "({n}, la comprobación cubre hasta {max} las más nuevas)",
+                     "fr": "({n}, la vérification couvre les {max} plus récentes)",
+                     "ar": "({n}، الفحص يغطي حتى {max} الأحدث)",
+                     "pt": "({n}, a verificação cobre até {max} as mais recentes)",
+                     "de": "({n}, Prüfung — bis zu {max} neueste)",
+                     "ja": "（{n}、チェックは最新 {max} 件まで）"},
+    "th_model": {"uk": "Модель", "en": "Model", "zh": "模型", "hi": "मॉडल",
+                 "es": "Modelo", "fr": "Modèle", "ar": "النموذج", "pt": "Modelo",
+                 "de": "Modell", "ja": "モデル"},
+    "th_size": {"uk": "Розмір", "en": "Size", "zh": "大小", "hi": "आकार",
+                "es": "Tamaño", "fr": "Taille", "ar": "الحجم", "pt": "Tamanho",
+                "de": "Größe", "ja": "サイズ"},
+    "th_registry": {"uk": "Стан у реєстрі ollama.com",
+                    "en": "Status in the ollama.com registry",
+                    "zh": "在 ollama.com 注册库中的状态",
+                    "hi": "ollama.com रजिस्ट्री में स्थिति",
+                    "es": "Estado en el registro de ollama.com",
+                    "fr": "État dans le registre ollama.com",
+                    "ar": "الحالة في سجل ollama.com",
+                    "pt": "Estado no registo ollama.com",
+                    "de": "Status im ollama.com-Register",
+                    "ja": "ollama.com レジストリでの状態"},
+    "limited": {"uk": "(поза лімітом чека)", "en": "(beyond the check limit)",
+                "zh": "（超出检查上限）", "hi": "(जाँच सीमा से बाहर)",
+                "es": "(fuera del límite de la comprobación)", "fr": "(hors limite de la vérification)",
+                "ar": "(خارج حد الفحص)", "pt": "(fora do limite da verificação)",
+                "de": "(außerhalb des Prüf-Limits)", "ja": "（チェック上限外）"},
+    "badge_unknown": {"uk": "не перевірено", "en": "not checked", "zh": "未检查",
+                      "hi": "जाँचा नहीं गया", "es": "sin comprobar", "fr": "non vérifié",
+                      "ar": "لم يُفحص", "pt": "não verificado", "de": "nicht geprüft",
+                      "ja": "未確認"},
+    "badge_err": {"uk": "реєстр недоступний", "en": "registry unreachable", "zh": "注册库不可用",
+                  "hi": "रजिस्ट्री अनुपलब्ध", "es": "registro no disponible", "fr": "registre inaccessible",
+                  "ar": "السجل غير متاح", "pt": "registo indisponível", "de": "Register nicht erreichbar",
+                  "ja": "レジストリに接続できません"},
+    "badge_absent": {"uk": "немає в реєстрі", "en": "not in the registry", "zh": "注册库中没有",
+                     "hi": "रजिस्ट्री में नहीं है", "es": "no está en el registro", "fr": "absent du registre",
+                     "ar": "غير موجود في السجل", "pt": "não está no registo", "de": "nicht im Register",
+                     "ja": "レジストリにありません"},
+    "badge_new": {"uk": "нова версія", "en": "new version", "zh": "有新版本",
+                  "hi": "नया संस्करण", "es": "versión nueva", "fr": "nouvelle version",
+                  "ar": "إصدار جديد", "pt": "versão nova", "de": "neue Version",
+                  "ja": "新しいバージョン"},
+    "badge_ok": {"uk": "актуальна", "en": "up to date", "zh": "已是最新",
+                 "hi": "अद्यतित", "es": "al día", "fr": "à jour",
+                 "ar": "محدّث", "pt": "atualizada", "de": "aktuell",
+                 "ja": "最新"},
+    "tip_pull": {"uk": "ollama pull {name} (канал вузький — завантаження йде у фоні)",
+                 "en": "ollama pull {name} (the channel is narrow — the download runs in the background)",
+                 "zh": "ollama pull {name}（通道狭窄——下载在后台进行）",
+                 "hi": "ollama pull {name} (चैनल धीमा है — डाउनलोड पृष्ठभूमि में चलता है)",
+                 "es": "ollama pull {name} (el canal es lento — la descarga va en segundo plano)",
+                 "fr": "ollama pull {name} (le canal est lent — le téléchargement s'exécute en arrière-plan)",
+                 "ar": "ollama pull {name} (القناة بطيئة — يتم التنزيل في الخلفية)",
+                 "pt": "ollama pull {name} (o canal é lento — a descarga corre em segundo plano)",
+                 "de": "ollama pull {name} (die Leitung ist schmal — das Laden läuft im Hintergrund)",
+                 "ja": "ollama pull {name}（回線が細いため、ダウンロードはバックグラウンドで行われます）"},
+    "more_tags": {"uk": "…та ще {n}", "en": "…and {n} more", "zh": "…还有 {n} 个",
+                  "hi": "…और {n} और", "es": "…y {n} más", "fr": "…et {n} de plus",
+                  "ar": "…و{n} أخرى", "pt": "…e mais {n}", "de": "…und {n} weitere",
+                  "ja": "…ほか {n} 件"},
+    "tags_list": {"uk": "теги в реєстрі: {list}", "en": "tags in the registry: {list}",
+                  "zh": "注册库中的标签：{list}", "hi": "रजिस्ट्री में टैग: {list}",
+                  "es": "etiquetas en el registro: {list}", "fr": "tags dans le registre : {list}",
+                  "ar": "الوسوم في السجل: {list}", "pt": "etiquetas no registo: {list}",
+                  "de": "Tags im Register: {list}", "ja": "レジストリのタグ: {list}"},
+    "tags_count": {"uk": "тегів у реєстрі: {n}", "en": "tags in the registry: {n}",
+                   "zh": "注册库中的标签数：{n}", "hi": "रजिस्ट्री में टैग: {n}",
+                   "es": "etiquetas en el registro: {n}", "fr": "tags dans le registre : {n}",
+                   "ar": "الوسوم في السجل: {n}", "pt": "etiquetas no registo: {n}",
+                   "de": "Tags im Register: {n}", "ja": "レジストリのタグ数: {n}"},
+    "empty": {"uk": "Моделей немає.", "en": "No models.", "zh": "没有模型。",
+              "hi": "कोई मॉडल नहीं है।", "es": "No hay modelos.", "fr": "Aucun modèle.",
+              "ar": "لا توجد نماذج.", "pt": "Não há modelos.", "de": "Keine Modelle.",
+              "ja": "モデルがありません。"},
+    "stat_ollama": {"uk": "Версія Ollama", "en": "Ollama version", "zh": "Ollama 版本",
+                    "hi": "Ollama संस्करण", "es": "Versión de Ollama", "fr": "Version d'Ollama",
+                    "ar": "إصدار Ollama", "pt": "Versão do Ollama", "de": "Ollama-Version",
+                    "ja": "Ollama のバージョン"},
+    "stat_panel": {"uk": "Версія панелі LocalHub", "en": "LocalHub panel version",
+                   "zh": "LocalHub 面板版本", "hi": "LocalHub पैनल संस्करण",
+                   "es": "Versión del panel LocalHub", "fr": "Version du panneau LocalHub",
+                   "ar": "إصدار لوحة LocalHub", "pt": "Versão do painel LocalHub",
+                   "de": "Version des LocalHub-Panels", "ja": "LocalHub パネルのバージョン"},
+    "stat_os": {"uk": "ОС", "en": "OS", "zh": "操作系统", "hi": "OS",
+                "es": "SO", "fr": "OS", "ar": "نظام التشغيل", "pt": "SO",
+                "de": "BS", "ja": "OS"},
+    "stat_apt": {"uk": "apt-пакетів до оновлення", "en": "apt packages to update",
+                 "zh": "待更新的 apt 软件包", "hi": "अपडेट के लिए apt पैकेज",
+                 "es": "paquetes apt por actualizar", "fr": "paquets apt à mettre à jour",
+                 "ar": "حزم apt للتحديث", "pt": "pacotes apt a atualizar",
+                 "de": "apt-Pakete zum Aktualisieren", "ja": "更新待ちの apt パッケージ"},
+    "age_now": {"uk": "перевірено щойно", "en": "checked just now", "zh": "刚刚检查过",
+                "hi": "अभी जाँचा गया", "es": "comprobado hace un momento", "fr": "vérifié à l'instant",
+                "ar": "فُحص للتو", "pt": "verificado há pouco", "de": "gerade geprüft",
+                "ja": "確認済み（たった今）"},
+    "age_ago": {"uk": "перевірено {h} год {m} хв тому", "en": "checked {h} h {m} min ago",
+                "zh": "{h} 小时 {m} 分钟前检查过", "hi": "{h} घंटे {m} मिनट पहले जाँचा गया",
+                "es": "comprobado hace {h} h {m} min", "fr": "vérifié il y a {h} h {m} min",
+                "ar": "فُحص قبل {h} س {m} د", "pt": "verificado há {h} h {m} min",
+                "de": "vor {h} Std. {m} Min. geprüft", "ja": "{h} 時間 {m} 分前に確認"},
+    "age_stale": {"uk": "остання перевірка застаріла (>6 год)", "en": "last check is stale (>6 h)",
+                  "zh": "上次检查已过期（>6 小时）", "hi": "अंतिम जाँच पुरानी है (>6 घंटे)",
+                  "es": "la última comprobación está obsoleta (>6 h)", "fr": "la dernière vérification est périmée (>6 h)",
+                  "ar": "آخر فحص قديم (>6 ساعات)", "pt": "a última verificação está desatualizada (>6 h)",
+                  "de": "letzte Prüfung ist veraltet (>6 Std.)", "ja": "最終確認が古い（6時間超）"},
+    "age_never": {"uk": "ще не перевірено", "en": "not checked yet", "zh": "尚未检查",
+                  "hi": "अभी तक जाँचा नहीं गया", "es": "aún sin comprobar", "fr": "pas encore vérifié",
+                  "ar": "لم يُفحص بعد", "pt": "ainda não verificado", "de": "noch nicht geprüft",
+                  "ja": "まだ確認していません"},
+    "js_polling": {"uk": "Перевіряю оновлення… {done}/{total} (кожна модель — до 10 с)",
+                   "en": "Checking updates… {done}/{total} (each model — up to 10 s)",
+                   "zh": "正在检查更新… {done}/{total}（每个模型最多 10 秒）",
+                   "hi": "अपडेट जाँच रहे हैं… {done}/{total} (प्रत्येक मॉडल — 10 सेकंड तक)",
+                   "es": "Comprobando actualizaciones… {done}/{total} (cada modelo — hasta 10 s)",
+                   "fr": "Vérification des mises à jour… {done}/{total} (chaque modèle — jusqu'à 10 s)",
+                   "ar": "جارٍ التحقق من التحديثات… {done}/{total} (كل نموذج — حتى 10 ثوانٍ)",
+                   "pt": "A verificar atualizações… {done}/{total} (cada modelo — até 10 s)",
+                   "de": "Updates werden geprüft… {done}/{total} (jedes Modell — bis zu 10 s)",
+                   "ja": "更新を確認中… {done}/{total}（各モデル — 最大10秒）"},
+    "js_reload": {"uk": "Перевірку оновлень завершено ({n} моделей). Оновлюю сторінку…",
+                  "en": "Update check finished ({n} models). Reloading the page…",
+                  "zh": "更新检查已完成（{n} 个模型）。正在刷新页面…",
+                  "hi": "अपडेट जाँच पूरी हुई ({n} मॉडल)। पृष्ठ पुनः लोड हो रहा है…",
+                  "es": "Comprobación de actualizaciones terminada ({n} modelos). Actualizando la página…",
+                  "fr": "Vérification des mises à jour terminée ({n} modèles). Rechargement de la page…",
+                  "ar": "انتهى التحقق من التحديثات ({n} نماذج). جارٍ تحديث الصفحة…",
+                  "pt": "Verificação de atualizações concluída ({n} modelos). A atualizar a página…",
+                  "de": "Update-Prüfung abgeschlossen ({n} Modelle). Seite wird neu geladen…",
+                  "ja": "更新の確認が完了しました（{n} モデル）。ページを再読み込みします…"},
+})
 
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
@@ -34,17 +224,6 @@ MAX_TAGS = 60                 # стеля на модель у кеші
 MAX_PULL_BTNS = 4             # скільки new-тегів показуємо кнопками
 TAG_RE = re.compile(r"^[\w.+\-]+$")
 NAME_RE = re.compile(r"^[\w./\-]+$")
-
-# мітка NAV: page() рендерить label через i18n.tr(href) — реєструємо переклад
-# тут, у власному модулі, щоб не чіпати спільні common.py / i18n.py
-try:
-    import i18n as _i18n_mod
-    _i18n_mod.T.setdefault("/updates", {
-        "uk": "Оновлення", "en": "Updates", "zh": "更新", "hi": "अपडेट",
-        "es": "Actualizaciones", "fr": "Mises à jour", "ar": "التحديثات",
-        "pt": "Atualizações", "de": "Updates", "ja": "アップデート"})
-except Exception:
-    pass
 
 # ---------- pull: реюз pull_jobs з app_models (fallback — компактна копія) ----------
 try:
@@ -157,38 +336,43 @@ def _models_rows(models: list, results: dict) -> str:
         base = name.split(":")[0] or name
         det = m.get("details") or {}
         mod = str(m.get("modified_at", "")).replace("T", " ")[:16]
-        limited = " <span class='mut'>(поза лімітом чека)</span>" if i >= MAX_MODELS_CHECK else ""
+        limited = (f" <span class='mut'>{_i18n.tr('update.limited')}</span>"
+                   if i >= MAX_MODELS_CHECK else "")
         r = results.get(base)
         if r is None:
-            badge = "<span class='badge'>не перевірено</span>"
+            badge = f"<span class='badge'>{_i18n.tr('update.badge_unknown')}</span>"
         elif r.get("err"):
-            badge = "<span class='badge'>реєстр недоступний</span>"
+            badge = f"<span class='badge'>{_i18n.tr('update.badge_err')}</span>"
         elif not r.get("tags"):
-            badge = "<span class='badge'>немає в реєстрі</span>"
+            badge = f"<span class='badge'>{_i18n.tr('update.badge_absent')}</span>"
         elif r.get("new"):
-            btns = " ".join(
-                f"<form class='inline' method='post' action='/updates/pull'>"
-                f"<input type='hidden' name='model' value='{e(base)}'>"
-                f"<input type='hidden' name='tag' value='{e(t)}'>"
-                f"<button class='gray' data-tip='ollama pull {e(base)}:{e(t)} "
-                f"(канал вузький — завантаження йде у фоні)'>{e(t)}</button></form>"
-                for t in r["new"][:MAX_PULL_BTNS])
-            extra = (f" <span class='mut'>…та ще {len(r['new']) - MAX_PULL_BTNS}</span>"
+            parts = []
+            for t in r["new"][:MAX_PULL_BTNS]:
+                # текст підказки формуємо окремо: .format всередині f-рядка погано читається
+                tip = e(_i18n.tr("update.tip_pull").format(name=f"{base}:{t}"))
+                parts.append(
+                    f"<form class='inline' method='post' action='/updates/pull'>"
+                    f"<input type='hidden' name='model' value='{e(base)}'>"
+                    f"<input type='hidden' name='tag' value='{e(t)}'>"
+                    f"<button class='gray' data-tip='{tip}'>{e(t)}</button></form>")
+            btns = " ".join(parts)
+            extra = (f" <span class='mut'>{_i18n.tr('update.more_tags').format(n=len(r['new']) - MAX_PULL_BTNS)}</span>"
                      if len(r["new"]) > MAX_PULL_BTNS else "")
             tlist = ", ".join(r.get("tags", [])[:8]) + ("…" if len(r.get("tags", [])) > 8 else "")
-            badge = ("<span class='badge warn'>нова версія</span><br>"
-                     f"<span class='mut' style='font-size:12px'>теги в реєстрі: {e(tlist)}</span>"
+            badge = (f"<span class='badge warn'>{_i18n.tr('update.badge_new')}</span><br>"
+                     f"<span class='mut' style='font-size:12px'>"
+                     f"{_i18n.tr('update.tags_list').format(list=e(tlist))}</span>"
                      f"<br>{btns}{extra}")
         else:
-            badge = ("<span class='badge ok'>актуальна</span><br>"
-                     f"<span class='mut' style='font-size:12px'>тегів у реєстрі: "
-                     f"{len(r.get('tags', []))}</span>")
+            badge = (f"<span class='badge ok'>{_i18n.tr('update.badge_ok')}</span><br>"
+                     f"<span class='mut' style='font-size:12px'>"
+                     f"{_i18n.tr('update.tags_count').format(n=len(r.get('tags', [])))}</span>")
         rows += (f"<tr><td><b>{e(name)}</b><br><span class='mut'>"
                  f"{e(det.get('family', '—'))} · {e(det.get('parameter_size', '—'))} · "
                  f"{e(mod)}{limited}</span></td>"
                  f"<td>{fmt_size(m.get('size', 0))}</td><td>{badge}</td></tr>")
     if not rows:
-        rows = "<tr><td colspan='3' class='mut'>Моделей немає.</td></tr>"
+        rows = f"<tr><td colspan='3' class='mut'>{_i18n.tr('update.empty')}</td></tr>"
     return rows
 
 def _sys_stats() -> str:
@@ -213,37 +397,52 @@ def _sys_stats() -> str:
         apt_n = "—"  # apt є лише в Linux — на інших ОС показуємо прочерк
     return "<div class='row'>" + "".join([
         f"<div class='card stat'><div class='v'>{e(oll_v)}</div>"
-        f"<div class='l'>Версія Ollama</div></div>",
+        f"<div class='l'>{_i18n.tr('update.stat_ollama')}</div></div>",
         f"<div class='card stat'><div class='v'>{APP_VERSION}</div>"
-        f"<div class='l'>Версія панелі LocalHub</div></div>",
+        f"<div class='l'>{_i18n.tr('update.stat_panel')}</div></div>",
         f"<div class='card stat'><div class='v' style='font-size:16px'>{e(pretty)}</div>"
-        f"<div class='l'>ОС</div></div>",
+        f"<div class='l'>{_i18n.tr('update.stat_os')}</div></div>",
         f"<div class='card stat'><div class='v'>{e(apt_n)}</div>"
-        f"<div class='l'>apt-пакетів до оновлення</div></div>",
+        f"<div class='l'>{_i18n.tr('update.stat_apt')}</div></div>",
     ]) + "</div>"
 
+# JS полінгу: видимі рядки перекладені константами T_POLLING/T_RELOAD,
+# значення підставляються через _js_json (безпечний JSON, лапки не ламають JS)
 CHECK_JS = """
 let sawRunning=false;
+const T_POLLING=__JS_POLLING__;
+const T_RELOAD=__JS_RELOAD__;
 async function pollCheck(){
   try{
     const d=await (await fetch('/updates/check/status')).json();
     const b=document.getElementById('checknote');
     if(d.running){sawRunning=true;
-      b.innerHTML='Перевіряю оновлення… '+d.done+'/'+d.total+' (кожна модель — до 10 с)';
+      b.innerHTML=T_POLLING.replace('{done}',d.done).replace('{total}',d.total);
       setTimeout(pollCheck,1500);}
     else if(sawRunning){
-      b.innerHTML='Перевірку оновлень завершено ('+d.total+' моделей). Оновлюю сторінку…';
+      b.innerHTML=T_RELOAD.replace('{n}',d.total);
       setTimeout(()=>location.reload(),1200);}
   }catch(e){setTimeout(pollCheck,3000);}
 }
 pollCheck();
 """
 
+def _js_json(obj):
+    return json.dumps(obj, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+def _check_js_data():
+    js = CHECK_JS
+    for name, key in (("POLLING", "js_polling"), ("RELOAD", "js_reload")):
+        js = js.replace("__JS_" + name + "__", _js_json(_i18n.tr("update." + key)))
+    return js
+
 @router.get("/updates", response_class=HTMLResponse)
 def updates_page(req: Request, pull: str = "", err: str = ""):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    lang = _i18n._user_lang()
+    tr = lambda k: _i18n.tr(k, lang)  # noqa: E731 — короткий локальний alias
     tags_raw = (ollama_api("/api/tags") or {}).get("models", [])
     models = _sorted_models(tags_raw)
 
@@ -252,41 +451,40 @@ def updates_page(req: Request, pull: str = "", err: str = ""):
     results = cache.get("results", {}) if fresh else {}
     if fresh:
         age = int(time.time() - cache.get("t", 0))
-        age_html = ("перевірено щойно" if age < 60
-                    else f"перевірено {age // 3600} год {age % 3600 // 60} хв тому")
+        age_html = (tr("update.age_now") if age < 60
+                    else tr("update.age_ago").format(h=age // 3600, m=age % 3600 // 60))
     elif cache:
-        age_html = "остання перевірка застаріла (>6 год)"
+        age_html = tr("update.age_stale")
     else:
-        age_html = "ще не перевірено"
+        age_html = tr("update.age_never")
 
     note = ""
     if pull:
-        note += (f"<div class='top-note'>Запущено завантаження "
-                 f"<b>{e(pull[:80])}</b> — прогрес у розділі «Моделі».</div>")
+        # у шаблоні є тег <b> — вставляємо сирим, e() лише для значення name
+        note += f"<div class='top-note'>{tr('update.note_pull').format(name=e(pull[:80]))}</div>"
     if err == "name":
-        note += "<div class='top-note'><span class='err'>Некоректне ім'я моделі або тегу.</span></div>"
+        note += f"<div class='top-note'><span class='err'>{tr('update.note_bad_name')}</span></div>"
 
     with _check_lock:
         running = _check["running"]
     check_btn = (f"<form class='inline' method='post' action='/updates/check'>"
-                 f"<button{' disabled' if running else ''}>Перевірити оновлення</button></form>"
+                 f"<button{' disabled' if running else ''}>{tr('update.btn_check')}</button></form>"
                  f"<span id='checknote' class='mut' style='margin-left:10px'></span>"
                  f"<span class='mut' style='margin-left:10px'>{age_html}</span>")
 
-    body = (head("Оновлення", "Пасивна перевірка нових версій моделей, панелі та системи")
-            + "<div class='top-note'>Оновлення не качаються автоматично — канал вузький "
-              "(~0.3 МБ/с). Панель лише повідомляє про наявність нових версій; "
-              "завантаження — тільки вручну, кнопкою.</div>"
+    body = (head(tr("nav.updates"), tr("update.sub"))
+            + f"<div class='top-note'>{tr('update.note_passive')}</div>"
             + note
-            + f"<h2>Моделі <span class='mut' style='font-size:12px'>({len(models)}, "
-              f"чек — до {MAX_MODELS_CHECK} найновіших)</span></h2>"
+            + f"<h2>{tr('update.h2_models')} <span class='mut' style='font-size:12px'>"
+              f"{tr('update.models_count').format(n=len(models), max=MAX_MODELS_CHECK)}</span></h2>"
             + "<div class='card'>" + check_btn + "</div>"
-            + "<div class='card'><table><tr><th>Модель</th><th>Розмір</th>"
-              "<th>Стан у реєстрі ollama.com</th></tr>"
-              + _models_rows(models, results) + "</table></div>"
-            + "<h2>Панель і система</h2>" + _sys_stats()
-            + f"<script>{CHECK_JS}</script>")
-    return page("Оновлення", body, "/updates")
+            + ("<div class='card'><table><tr>"
+               f"<th>{tr('update.th_model')}</th><th>{tr('update.th_size')}"
+               f"</th><th>{tr('update.th_registry')}</th></tr>"
+               + _models_rows(models, results) + "</table></div>")
+            + f"<h2>{tr('update.h2_sys')}</h2>" + _sys_stats()
+            + f"<script>{_check_js_data()}</script>")
+    return page(tr("nav.updates"), body, "/updates")
 
 @router.get("/updates/check/status")
 def updates_check_status(req: Request):

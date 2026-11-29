@@ -22,6 +22,7 @@ from pathlib import Path
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+import i18n as _i18n
 from common import DATA, IS_WINDOWS, audit, e, head, page, run_cmd, session_ok, set_ip
 
 router = APIRouter()
@@ -39,10 +40,72 @@ _MODEL_RE = re.compile(r"model=(?:\"|\x27)?([\w./:+-]+)")
 
 INTERESTING_PATHS = ("/api/chat", "/api/generate", "/api/embeddings", "/api/embed")
 
-# Підказка для платформ без journalctl (Windows, macOS без journald)
-GENLOG_HINT = ("Журнал генерацій через journalctl доступний на Linux; "
-               "на цій платформі журналювання залежить від налаштування сервісу. "
-               "Якщо ollama пише лог у файл — вкажи шлях у блоці «Джерело» нижче.")
+# Ключі інтерфейсу модуля — реєстрація в i18n на рівні імпорту (10 мов).
+# hint — підказка для платформ без journalctl (Windows, macOS без journald)
+_i18n.register("genlog", {
+    "hint": {"uk": "Журнал генерацій через journalctl доступний на Linux; на цій платформі журналювання залежить від налаштування сервісу. Якщо ollama пише лог у файл — вкажи шлях у блоці «Джерело» нижче.",
+             "en": "The generation log via journalctl is available on Linux; on this platform logging depends on the service configuration. If ollama writes the log to a file — specify the path in the “Source” block below.",
+             "zh": "通过 journalctl 的生成日志在 Linux 上可用；在此平台上，日志记录取决于服务的配置。如果 ollama 将日志写入文件——请在下方「来源」区块中指定路径。",
+             "hi": "journalctl के ज़रिए जनरेशन लॉग Linux पर उपलब्ध है; इस प्लेटफ़ॉर्म पर लॉगिंग सेवा की सेटिंग पर निर्भर करती है। यदि ollama लॉग फ़ाइल में लिखता है — नीचे “स्रोत” ब्लॉक में पथ दर्ज करें।",
+             "es": "El registro de generaciones vía journalctl está disponible en Linux; en esta plataforma el registro depende de la configuración del servicio. Si ollama escribe el log en un archivo — indica la ruta en el bloque «Fuente» de abajo.",
+             "fr": "Le journal des générations via journalctl est disponible sous Linux ; sur cette plateforme, la journalisation dépend de la configuration du service. Si ollama écrit le log dans un fichier — indiquez le chemin dans le bloc « Source » ci-dessous.",
+             "ar": "سجل التوليد عبر journalctl متاح على Linux؛ على هذه المنصة يعتمد التسجيل على إعداد الخدمة. إذا كان ollama يكتب السجل في ملف — حدد المسار في كتلة «المصدر» أدناه.",
+             "pt": "O registro de gerações via journalctl está disponível no Linux; nesta plataforma o registro depende da configuração do serviço. Se o ollama grava o log em um arquivo — indique o caminho no bloco «Origem» abaixo.",
+             "de": "Das Generierungsprotokoll über journalctl ist unter Linux verfügbar; auf dieser Plattform hängt die Protokollierung von der Konfiguration des Dienstes ab. Schreibt ollama das Log in eine Datei — gib den Pfad im Block „Quelle“ unten an.",
+             "ja": "journalctl による生成ログは Linux で利用できます。このプラットフォームではログ収集はサービスの設定によります。ollama がファイルにログを書いている場合は、下の「ソース」ブロックでパスを指定してください。"},
+    "err_logfile": {"uk": "файл логу недоступний: {ex}", "en": "log file unavailable: {ex}", "zh": "日志文件不可用：{ex}", "hi": "लॉग फ़ाइल अनुपलब्ध: {ex}", "es": "archivo de log no disponible: {ex}", "fr": "fichier de log indisponible : {ex}", "ar": "ملف السجل غير متاح: {ex}", "pt": "arquivo de log indisponível: {ex}", "de": "Logdatei nicht verfügbar: {ex}", "ja": "ログファイルを利用できません：{ex}"},
+    "err_journal": {"uk": "журнал недоступний: {ex}", "en": "journal unavailable: {ex}", "zh": "日志不可用：{ex}", "hi": "जर्नल अनुपलब्ध: {ex}", "es": "diario no disponible: {ex}", "fr": "journal indisponible : {ex}", "ar": "السجل غير متاح: {ex}", "pt": "diário indisponível: {ex}", "de": "Journal nicht verfügbar: {ex}", "ja": "ジャーナルを利用できません：{ex}"},
+    # множинна сім'я «додано {n} запис(ів)»: uk one/few/many, ar zero..other, решта one/other
+    "added_one":   {"uk": "додано {n} запис", "en": "added {n} record", "zh": "新增 {n} 条记录", "hi": "{n} रिकॉर्ड जोड़ा गया", "es": "añadido {n} registro", "fr": "{n} enregistrement ajouté", "ar": "أُضيف {n} سجل", "pt": "adicionado {n} registro", "de": "{n} Eintrag hinzugefügt", "ja": "{n} 件のレコードを追加"},
+    "added_few":   {"uk": "додано {n} записи", "en": "added {n} records", "zh": "新增 {n} 条记录", "hi": "{n} रिकॉर्ड जोड़े गए", "es": "añadidos {n} registros", "fr": "{n} enregistrements ajoutés", "ar": "أُضيف {n} سجلات", "pt": "adicionados {n} registros", "de": "{n} Einträge hinzugefügt", "ja": "{n} 件のレコードを追加"},
+    "added_many":  {"uk": "додано {n} записів", "en": "added {n} records", "zh": "新增 {n} 条记录", "hi": "{n} रिकॉर्ड जोड़े गए", "es": "añadidos {n} registros", "fr": "{n} enregistrements ajoutés", "ar": "أُضيف {n} سجلًا", "pt": "adicionados {n} registros", "de": "{n} Einträge hinzugefügt", "ja": "{n} 件のレコードを追加"},
+    "added_other": {"uk": "додано {n} записів", "en": "added {n} records", "zh": "新增 {n} 条记录", "hi": "{n} रिकॉर्ड जोड़े गए", "es": "añadidos {n} registros", "fr": "{n} enregistrements ajoutés", "ar": "أُضيف {n} سجل", "pt": "adicionados {n} registros", "de": "{n} Einträge hinzugefügt", "ja": "{n} 件のレコードを追加"},
+    "added_zero":  {"uk": "додано {n} записів", "en": "added {n} records", "zh": "新增 {n} 条记录", "hi": "{n} रिकॉर्ड जोड़े गए", "es": "añadidos {n} registros", "fr": "{n} enregistrements ajoutés", "ar": "أُضيف {n} سجل", "pt": "adicionados {n} registros", "de": "{n} Einträge hinzugefügt", "ja": "{n} 件のレコードを追加"},
+    "added_two":   {"uk": "додано {n} записів", "en": "added {n} records", "zh": "新增 {n} 条记录", "hi": "{n} रिकॉर्ड जोड़े गए", "es": "añadidos {n} registros", "fr": "{n} enregistrements ajoutés", "ar": "أُضيف {n} سجلين", "pt": "adicionados {n} registros", "de": "{n} Einträge hinzugefügt", "ja": "{n} 件のレコードを追加"},
+    "no_new": {"uk": "нових генерацій немає", "en": "no new generations", "zh": "没有新的生成", "hi": "कोई नई जनरेशन नहीं", "es": "no hay generaciones nuevas", "fr": "aucune nouvelle génération", "ar": "لا توليدات جديدة", "pt": "sem novas gerações", "de": "keine neuen Generationen", "ja": "新しい生成はありません"},
+    "manual_cmd": {"uk": "Команда вручну:", "en": "Manual command:", "zh": "手动命令：", "hi": "मैन्युअल कमांड:", "es": "Comando manual:", "fr": "Commande manuelle :", "ar": "أمر يدوي:", "pt": "Comando manual:", "de": "Manueller Befehl:", "ja": "手動コマンド："},
+    "panel_data": {"uk": "Дані панелі:", "en": "Panel data:", "zh": "面板数据：", "hi": "पैनल डेटा:", "es": "Datos del panel:", "fr": "Données du panneau :", "ar": "بيانات اللوحة:", "pt": "Dados do painel:", "de": "Panel-Daten:", "ja": "パネルのデータ："},
+    "cap_note": {"uk": "(до {n} записів, інкрементально)", "en": "(up to {n} records, incremental)", "zh": "（最多 {n} 条记录，增量写入）", "hi": "(अधिकतम {n} रिकॉर्ड, इंक्रीमेंटल)", "es": "(hasta {n} registros, incremental)", "fr": "(jusqu'à {n} enregistrements, incrémental)", "ar": "(حتى {n} سجل، تزايدي)", "pt": "(até {n} registros, incremental)", "de": "(bis zu {n} Einträge, inkrementell)", "ja": "（最大 {n} 件、増分記録）"},
+    "stat_gens": {"uk": "генерацій у журналі даних", "en": "generations in the data log", "zh": "数据日志中的生成次数", "hi": "डेटा लॉग में जनरेशन", "es": "generaciones en el registro de datos", "fr": "générations dans le journal de données", "ar": "توليدات في سجل البيانات", "pt": "gerações no registro de dados", "de": "Generationen im Datenprotokoll", "ja": "データログ内の生成回数"},
+    "stat_tokens": {"uk": "згенерованих токенів", "en": "generated tokens", "zh": "已生成的令牌", "hi": "जनरेट किए गए टोकन", "es": "tokens generados", "fr": "jetons générés", "ar": "رموز مُولَّدة", "pt": "tokens gerados", "de": "generierte Tokens", "ja": "生成されたトークン"},
+    "stat_rate": {"uk": "сер. tok/s", "en": "avg tok/s", "zh": "平均 tok/s", "hi": "औसत tok/s", "es": "tok/s promedio", "fr": "moy. tok/s", "ar": "متوسط tok/s", "pt": "méd. tok/s", "de": "durchschn. tok/s", "ja": "平均 tok/s"},
+    "stat_models": {"uk": "моделей у записах", "en": "models in records", "zh": "记录中的模型", "hi": "रिकॉर्ड में मॉडल", "es": "modelos en los registros", "fr": "modèles dans les enregistrements", "ar": "النماذج في السجلات", "pt": "modelos nos registros", "de": "Modelle in den Einträgen", "ja": "記録内のモデル"},
+    "top_models": {"uk": "Топ моделей", "en": "Top models", "zh": "热门模型", "hi": "टॉप मॉडल", "es": "Modelos principales", "fr": "Modèles principaux", "ar": "أفضل النماذج", "pt": "Modelos principais", "de": "Top-Modelle", "ja": "上位モデル"},
+    "top_clients": {"uk": "Топ клієнтів (IP)", "en": "Top clients (IP)", "zh": "热门客户端（IP）", "hi": "टॉप क्लाइंट (IP)", "es": "Clientes principales (IP)", "fr": "Clients principaux (IP)", "ar": "أفضل العملاء (IP)", "pt": "Clientes principais (IP)", "de": "Top-Clients (IP)", "ja": "上位クライアント（IP）"},
+    "all_models": {"uk": "всі моделі", "en": "all models", "zh": "全部模型", "hi": "सभी मॉडल", "es": "todos los modelos", "fr": "tous les modèles", "ar": "جميع النماذج", "pt": "todos os modelos", "de": "alle Modelle", "ja": "すべてのモデル"},
+    "all_time": {"uk": "весь час", "en": "all time", "zh": "全部时间", "hi": "पूरा समय", "es": "todo el tiempo", "fr": "toute la période", "ar": "كل الوقت", "pt": "todo o período", "de": "gesamter Zeitraum", "ja": "全期間"},
+    "h24": {"uk": "24 год", "en": "24 h", "zh": "24 小时", "hi": "24 घंटे", "es": "24 h", "fr": "24 h", "ar": "24 ساعة", "pt": "24 h", "de": "24 Std.", "ja": "24時間"},
+    "d7": {"uk": "7 днів", "en": "7 days", "zh": "7 天", "hi": "7 दिन", "es": "7 días", "fr": "7 jours", "ar": "7 أيام", "pt": "7 dias", "de": "7 Tage", "ja": "7日"},
+    "filter": {"uk": "Фільтрувати", "en": "Filter", "zh": "筛选", "hi": "फ़िल्टर करें", "es": "Filtrar", "fr": "Filtrer", "ar": "تصفية", "pt": "Filtrar", "de": "Filtern", "ja": "絞り込み"},
+    "auto_stop": {"uk": "Стоп авто", "en": "Stop auto", "zh": "停止自动", "hi": "ऑटो रोकें", "es": "Detener auto", "fr": "Arrêt auto", "ar": "إيقاف التلقائي", "pt": "Parar auto", "de": "Auto-Stop", "ja": "自動停止"},
+    "auto_on": {"uk": "Авто 30с", "en": "Auto 30s", "zh": "自动 30秒", "hi": "ऑटो 30सेकंड", "es": "Auto 30s", "fr": "Auto 30s", "ar": "تلقائي 30 ثانية", "pt": "Auto 30s", "de": "Auto 30 Sek.", "ja": "自動 30秒"},
+    "read_more": {"uk": "Дочитати журнал", "en": "Re-read journal", "zh": "补读日志", "hi": "जर्नल दोबारा पढ़ें", "es": "Releer el diario", "fr": "Relire le journal", "ar": "قراءة السجل من جديد", "pt": "Reler o diário", "de": "Journal nachlesen", "ja": "ログを追加読み込み"},
+    "service_label": {"uk": "Сервіс:", "en": "Service:", "zh": "服务：", "hi": "सेवा:", "es": "Servicio:", "fr": "Service :", "ar": "الخدمة:", "pt": "Serviço:", "de": "Dienst:", "ja": "サービス："},
+    "h_gens": {"uk": "Генерації", "en": "Generations", "zh": "生成记录", "hi": "जनरेशन", "es": "Generaciones", "fr": "Générations", "ar": "التوليدات", "pt": "Gerações", "de": "Generationen", "ja": "生成記録"},
+    "last120": {"uk": "(останні 120)", "en": "(last 120)", "zh": "（最近 120）", "hi": "(अंतिम 120)", "es": "(últimas 120)", "fr": "(120 dernières)", "ar": "(آخر 120)", "pt": "(últimas 120)", "de": "(letzte 120)", "ja": "（直近120件）"},
+    "th_time": {"uk": "Час", "en": "Time", "zh": "时间", "hi": "समय", "es": "Hora", "fr": "Heure", "ar": "الوقت", "pt": "Hora", "de": "Zeit", "ja": "時刻"},
+    "th_model": {"uk": "Модель", "en": "Model", "zh": "模型", "hi": "मॉडल", "es": "Modelo", "fr": "Modèle", "ar": "النموذج", "pt": "Modelo", "de": "Modell", "ja": "モデル"},
+    "th_client": {"uk": "Клієнт", "en": "Client", "zh": "客户端", "hi": "क्लाइंट", "es": "Cliente", "fr": "Client", "ar": "العميل", "pt": "Cliente", "de": "Client", "ja": "クライアント"},
+    "th_endpoint": {"uk": "Endpoint", "en": "Endpoint", "zh": "Endpoint", "hi": "Endpoint", "es": "Endpoint", "fr": "Endpoint", "ar": "Endpoint", "pt": "Endpoint", "de": "Endpoint", "ja": "Endpoint"},
+    "th_ptok": {"uk": "Prompt tok", "en": "Prompt tok", "zh": "Prompt tok", "hi": "Prompt tok", "es": "Prompt tok", "fr": "Prompt tok", "ar": "Prompt tok", "pt": "Prompt tok", "de": "Prompt tok", "ja": "Prompt tok"},
+    "th_gtok": {"uk": "Gen tok", "en": "Gen tok", "zh": "Gen tok", "hi": "Gen tok", "es": "Gen tok", "fr": "Gen tok", "ar": "Gen tok", "pt": "Gen tok", "de": "Gen tok", "ja": "Gen tok"},
+    "th_rate": {"uk": "tok/s", "en": "tok/s", "zh": "tok/s", "hi": "tok/s", "es": "tok/s", "fr": "tok/s", "ar": "tok/s", "pt": "tok/s", "de": "tok/s", "ja": "tok/s"},
+    "th_dur": {"uk": "Тривалість", "en": "Duration", "zh": "耗时", "hi": "अवधि", "es": "Duración", "fr": "Durée", "ar": "المدة", "pt": "Duração", "de": "Dauer", "ja": "所要時間"},
+    "th_http": {"uk": "HTTP", "en": "HTTP", "zh": "HTTP", "hi": "HTTP", "es": "HTTP", "fr": "HTTP", "ar": "HTTP", "pt": "HTTP", "de": "HTTP", "ja": "HTTP"},
+    "h_source": {"uk": "Джерело", "en": "Source", "zh": "来源", "hi": "स्रोत", "es": "Fuente", "fr": "Source", "ar": "المصدر", "pt": "Origem", "de": "Quelle", "ja": "ソース"},
+    "ph_service": {"uk": "імʼя systemd-сервісу (ollama)", "en": "systemd service name (ollama)", "zh": "systemd 服务名（ollama）", "hi": "systemd सेवा का नाम (ollama)", "es": "nombre del servicio systemd (ollama)", "fr": "nom du service systemd (ollama)", "ar": "اسم خدمة systemd (ollama)", "pt": "nome do serviço systemd (ollama)", "de": "Name des systemd-Dienstes (ollama)", "ja": "systemdサービス名（ollama）"},
+    "ph_logfile": {"uk": "(опційно) шлях до файлу логу, якщо не journald", "en": "(optional) path to a log file if not journald", "zh": "（可选）非 journald 时日志文件的路径", "hi": "(वैकल्पिक) journald न होने पर लॉग फ़ाइल का पथ", "es": "(opcional) ruta al archivo de log si no es journald", "fr": "(facultatif) chemin du fichier de log si ce n'est pas journald", "ar": "(اختياري) مسار ملف السجل إذا لم يكن journald", "pt": "(opcional) caminho para o arquivo de log se não for journald", "de": "(optional) Pfad zur Logdatei, falls nicht journald", "ja": "（任意）journald 以外の場合のログファイルのパス"},
+    "empty": {"uk": "Записів немає — генерації ще не було, або журнал недоступний (перевір імʼя сервісу нижче).",
+              "en": "No records — no generations yet, or the journal is unavailable (check the service name below).",
+              "zh": "暂无记录——还没有生成，或日志不可用（请检查下方的服务名）。",
+              "hi": "कोई रिकॉर्ड नहीं — अभी तक कोई जनरेशन नहीं, या जर्नल अनुपलब्ध है (नीचे सेवा का नाम जाँचें)।",
+              "es": "Sin registros — aún no ha habido generaciones, o el diario no está disponible (comprueba el nombre del servicio abajo).",
+              "fr": "Aucun enregistrement — aucune génération pour l'instant, ou le journal est indisponible (vérifiez le nom du service ci-dessous).",
+              "ar": "لا سجلات — لم تكن هناك توليدات بعد، أو السجل غير متاح (تحقق من اسم الخدمة أدناه).",
+              "pt": "Sem registros — ainda não houve gerações, ou o diário está indisponível (verifique o nome do serviço abaixo).",
+              "de": "Keine Einträge — noch keine Generationen, oder das Journal ist nicht verfügbar (Dienstnamen unten prüfen).",
+              "ja": "記録がありません — まだ生成がないか、ジャーナルを利用できません（下のサービス名を確認してください）。"},
+})
 
 
 def _state() -> dict:
@@ -142,10 +205,10 @@ def refresh(force: bool = False) -> tuple[int, int, str]:
             data = Path(log_file).expanduser().read_text(errors="replace")
             text = data[-2_000_000:]  # хвіст до ~2 МБ — достатньо для дедуплікації
         except OSError as ex:
-            return 0, len(_read_records()), f"файл логу недоступний: {ex}"
+            return 0, len(_read_records()), _i18n.tr("genlog.err_logfile").format(ex=ex)
     elif IS_WINDOWS or not shutil.which("journalctl"):
         # Windows / macOS без journald: не падаємо, а показуємо підказку
-        return 0, len(_read_records()), GENLOG_HINT
+        return 0, len(_read_records()), _i18n.tr("genlog.hint")
     else:
         since = []
         if st.get("last_ts") and not force:
@@ -159,7 +222,7 @@ def refresh(force: bool = False) -> tuple[int, int, str]:
                                errors="replace")
             text = r.stdout or ""
         except Exception as ex:
-            return 0, len(_read_records()), f"журнал недоступний: {ex}"
+            return 0, len(_read_records()), _i18n.tr("genlog.err_journal").format(ex=ex)
     recs = parse_journal(text)
     # оновлюємо last_ts на останній GIN-мітці у тексті
     for ln in reversed(text.splitlines()):
@@ -169,7 +232,9 @@ def refresh(force: bool = False) -> tuple[int, int, str]:
             break
     _save_state(st)
     added = _append_records(recs)
-    return added, len(_read_records()), ("додано %d записів" % added) if recs else "нових генерацій немає"
+    return added, len(_read_records()), (
+        _i18n.plural(added, "genlog.added").format(n=added) if recs
+        else _i18n.tr("genlog.no_new"))
 
 
 @router.get("/genlog", response_class=HTMLResponse)
@@ -220,54 +285,53 @@ def genlog_page(req: Request, model: str = "", hours: int = 0, auto: int = 0,
                  f"<td><code>{e(r['path'].replace('/api/', ''))}</code></td>"
                  f"<td>{r.get('ptok', 0)}</td><td>{r.get('gtok', 0)}</td>"
                  f"<td>{r.get('grate', 0):.1f}</td>"
-                 f"<td>{r.get('dur_s', 0):.1f}с</td>"
+                 f"<td>{r.get('dur_s', 0):.1f}{_i18n.tr('time.sec')}</td>"
                  f"<td>{r.get('status', 0)}</td></tr>")
     if not rows:
-        rows = ("<tr><td colspan='9' class='mut'>Записів немає — генерації ще не було, "
-                "або журнал недоступний (перевір імʼя сервісу нижче).</td></tr>")
+        rows = f"<tr><td colspan='9' class='mut'>{e(_i18n.tr('genlog.empty'))}</td></tr>"
     mopts = "".join(f"<option value='{e(mm)}'{' selected' if mm == model else ''}>{e(mm)}</option>"
                     for mm in models)
     auto_meta = ("<meta http-equiv='refresh' content='30'>" if auto else "")
     note = f"<div class='top-note'>{e(msg)}</div>" if msg else ""
     # journalctl є лише на Linux — на інших платформах команду не показуємо
-    manual_hint = (f"<p class='mut'>Команда вручну: <code>journalctl -u {e(st.get('service'))} --since -24 hours</code>."
-                   f"Дані панелі: <code>data/genlog.jsonl</code> (до {RECORDS_CAP} записів, інкрементально).</p>"
+    cap_txt = _i18n.tr("genlog.cap_note").format(n=RECORDS_CAP)
+    manual_hint = (f"<p class='mut'>{e(_i18n.tr('genlog.manual_cmd'))} <code>journalctl -u {e(st.get('service'))} --since -24 hours</code>."
+                   f"{e(_i18n.tr('genlog.panel_data'))} <code>data/genlog.jsonl</code> {cap_txt}.</p>"
                    if not IS_WINDOWS and shutil.which("journalctl") else
-                   f"<p class='mut'>Дані панелі: <code>data/genlog.jsonl</code> (до {RECORDS_CAP} записів, інкрементально).</p>")
-    body = f"""{auto_meta}{head('Журнал генерацій',
-        'Ollama не тримає історію запитів — тому її витягнуто з журналу сервісу (journalctl): хто, коли, модель, токени і швидкість.')}{note}
+                   f"<p class='mut'>{e(_i18n.tr('genlog.panel_data'))} <code>data/genlog.jsonl</code> {cap_txt}.</p>")
+    body = f"""{auto_meta}{head(_i18n.tr('page.genlog_title'), _i18n.tr('page.genlog_sub'))}{note}
 <div class='row'>
-<div class='card stat'><div class='v'>{n}</div><div class='l'>генерацій у журналі даних</div></div>
-<div class='card stat'><div class='v'>{gtok}</div><div class='l'>згенерованих токенів</div></div>
-<div class='card stat'><div class='v'>{avg_rate:.1f}</div><div class='l'>сер. tok/s</div></div>
-<div class='card stat'><div class='v'>{len(models)}</div><div class='l'>моделей у записах</div></div>
+<div class='card stat'><div class='v'>{n}</div><div class='l'>{e(_i18n.tr('genlog.stat_gens'))}</div></div>
+<div class='card stat'><div class='v'>{gtok}</div><div class='l'>{e(_i18n.tr('genlog.stat_tokens'))}</div></div>
+<div class='card stat'><div class='v'>{avg_rate:.1f}</div><div class='l'>{e(_i18n.tr('genlog.stat_rate'))}</div></div>
+<div class='card stat'><div class='v'>{len(models)}</div><div class='l'>{e(_i18n.tr('genlog.stat_models'))}</div></div>
 </div>
-<div class='card'><div class='kv'><span>Топ моделей</span><span>{e(', '.join(f'{mm} ({cnt})' for mm, cnt in _tm) or '—')}</span></div>
-<div class='kv'><span>Топ клієнтів (IP)</span><span>{e(', '.join(f'{ip} ({cnt})' for ip, cnt in _tc) or '—')}</span></div></div>
+<div class='card'><div class='kv'><span>{e(_i18n.tr('genlog.top_models'))}</span><span>{e(', '.join(f'{mm} ({cnt})' for mm, cnt in _tm) or '—')}</span></div>
+<div class='kv'><span>{e(_i18n.tr('genlog.top_clients'))}</span><span>{e(', '.join(f'{ip} ({cnt})' for ip, cnt in _tc) or '—')}</span></div></div>
 <div class='card'><form class='inline' method='get' action='/genlog'>
-<select name='model' style='min-width:180px'><option value=''>всі моделі</option>{mopts}</select>
+<select name='model' style='min-width:180px'><option value=''>{e(_i18n.tr('genlog.all_models'))}</option>{mopts}</select>
 <select name='hours' style='min-width:140px'>
-<option value='0'{' selected' if not hours else ''}>весь час</option>
-<option value='24'{' selected' if hours == 24 else ''}>24 год</option>
-<option value='168'{' selected' if hours == 168 else ''}>7 днів</option>
+<option value='0'{' selected' if not hours else ''}>{e(_i18n.tr('genlog.all_time'))}</option>
+<option value='24'{' selected' if hours == 24 else ''}>{e(_i18n.tr('genlog.h24'))}</option>
+<option value='168'{' selected' if hours == 168 else ''}>{e(_i18n.tr('genlog.d7'))}</option>
 </select>
-<button class='gray'>Фільтрувати</button>
-<a class='gray' style='display:inline-block;padding:8px 12px;border:1px solid #3a424f;border-radius:9px;text-decoration:none' href='/genlog?auto={0 if auto else 1}'>{'Стоп авто' if auto else 'Авто 30с'}</a>
+<button class='gray'>{e(_i18n.tr('genlog.filter'))}</button>
+<a class='gray' style='display:inline-block;padding:8px 12px;border:1px solid #3a424f;border-radius:9px;text-decoration:none' href='/genlog?auto={0 if auto else 1}'>{e(_i18n.tr('genlog.auto_stop')) if auto else e(_i18n.tr('genlog.auto_on'))}</a>
 </form>
-<form class='inline' method='post' action='/genlog/refresh'><button>Дочитати журнал</button></form>
-<span class='mut' style='margin-left:10px'>Сервіс: <code>{e(st.get('service'))}</code></span></div>
-<h2>Генерації <span class='mut' style='font-size:12px'>(останні 120)</span></h2>
+<form class='inline' method='post' action='/genlog/refresh'><button>{e(_i18n.tr('genlog.read_more'))}</button></form>
+<span class='mut' style='margin-left:10px'>{e(_i18n.tr('genlog.service_label'))} <code>{e(st.get('service'))}</code></span></div>
+<h2>{e(_i18n.tr('genlog.h_gens'))} <span class='mut' style='font-size:12px'>{e(_i18n.tr('genlog.last120'))}</span></h2>
 <div class='card'><table>
-<tr><th>Час</th><th>Модель</th><th>Клієнт</th><th>Endpoint</th><th>Prompt tok</th><th>Gen tok</th><th>tok/s</th><th>Тривалість</th><th>HTTP</th></tr>
+<tr><th>{e(_i18n.tr('genlog.th_time'))}</th><th>{e(_i18n.tr('genlog.th_model'))}</th><th>{e(_i18n.tr('genlog.th_client'))}</th><th>{e(_i18n.tr('genlog.th_endpoint'))}</th><th>{e(_i18n.tr('genlog.th_ptok'))}</th><th>{e(_i18n.tr('genlog.th_gtok'))}</th><th>{e(_i18n.tr('genlog.th_rate'))}</th><th>{e(_i18n.tr('genlog.th_dur'))}</th><th>{e(_i18n.tr('genlog.th_http'))}</th></tr>
 {rows}</table></div>
-<h2>Джерело</h2>
+<h2>{e(_i18n.tr('genlog.h_source'))}</h2>
 <div class='card'><form method='post' action='/genlog/settings'>
 <div class='row'>
-<input name='service' value='{e(st.get('service'))}' maxlength='60' style='flex:1;min-width:180px' placeholder='імʼя systemd-сервісу (ollama)'>
-<input name='log_file' value='{e(st.get('log_file'))}' maxlength='200' style='flex:2;min-width:220px' placeholder='(опційно) шлях до файлу логу, якщо не journald'>
-<button>Зберегти</button></div></form>
+<input name='service' value='{e(st.get('service'))}' maxlength='60' style='flex:1;min-width:180px' placeholder='{e(_i18n.tr('genlog.ph_service'))}'>
+<input name='log_file' value='{e(st.get('log_file'))}' maxlength='200' style='flex:2;min-width:220px' placeholder='{e(_i18n.tr('genlog.ph_logfile'))}'>
+<button>{e(_i18n.tr('ui.save'))}</button></div></form>
 <p class='mut'>{manual_hint}</p></div>"""
-    return page("Журнал генерацій", body, "/genlog")
+    return page(_i18n.tr('page.genlog'), body, "/genlog")
 
 
 @router.post("/genlog/refresh")

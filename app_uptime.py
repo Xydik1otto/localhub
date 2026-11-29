@@ -13,7 +13,263 @@ from fastapi.responses import RedirectResponse
 from common import (DATA, HOST_IP, audit, e, get_services, head, page,
                     run_cmd, session_ok, set_ip, tcp_up)
 
+import i18n as _i18n
+
 router = APIRouter()
+
+# ---------- i18n: ключі модуля uptime (реєстрація на рівні імпорту) ----------
+_i18n.register("uptime", {
+    "sub": {"uk": "Статус домашніх сервісів: http / tcp / docker, історія та сповіщення",
+            "en": "Status of home services: http / tcp / docker, history and alerts",
+            "zh": "家庭服务状态：http / tcp / docker、历史记录与通知",
+            "hi": "घरेलू सेवाओं की स्थिति: http / tcp / docker, इतिहास और अलर्ट",
+            "es": "Estado de los servicios domésticos: http / tcp / docker, historial y alertas",
+            "fr": "État des services domestiques : http / tcp / docker, historique et alertes",
+            "ar": "حالة خدمات المنزل: http / tcp / docker، السجل والتنبيهات",
+            "pt": "Estado dos serviços de casa: http / tcp / docker, histórico e alertas",
+            "de": "Status der Heimdienste: http / tcp / docker, Verlauf und Benachrichtigungen",
+            "ja": "ホームサービスの状態：http / tcp / docker、履歴と通知"},
+    "check_now": {"uk": "Перевірити все зараз", "en": "Check all now", "zh": "立即检查全部",
+                  "hi": "सभी को अभी जाँचें", "es": "Comprobar todo ahora",
+                  "fr": "Tout vérifier maintenant", "ar": "فحص الكل الآن",
+                  "pt": "Verificar tudo agora", "de": "Alle jetzt prüfen", "ja": "すべて今すぐ確認"},
+    "mons_h2": {"uk": "Монітори ({n})", "en": "Monitors ({n})", "zh": "监控项（{n}）",
+                "hi": "मॉनिटर ({n})", "es": "Monitores ({n})", "fr": "Moniteurs ({n})",
+                "ar": "المراقِبات ({n})", "pt": "Monitores ({n})", "de": "Monitore ({n})",
+                "ja": "モニター（{n}）"},
+    "trans_h2": {"uk": "Останні переходи up/down", "en": "Recent up/down transitions",
+                 "zh": "最近的 up/down 切换", "hi": "हाल के up/down बदलाव",
+                 "es": "Últimas transiciones up/down", "fr": "Dernières bascules up/down",
+                 "ar": "أحدث انتقالات up/down", "pt": "Últimas transições up/down",
+                 "de": "Letzte Up/Down-Wechsel", "ja": "最近のup/down遷移"},
+    "th_time": {"uk": "Час", "en": "Time", "zh": "时间", "hi": "समय", "es": "Hora",
+                "fr": "Heure", "ar": "الوقت", "pt": "Hora", "de": "Zeit", "ja": "時刻"},
+    "th_monitor": {"uk": "Монітор", "en": "Monitor", "zh": "监控项", "hi": "मॉनिटर",
+                   "es": "Monitor", "fr": "Moniteur", "ar": "المراقِب", "pt": "Monitor",
+                   "de": "Monitor", "ja": "モニター"},
+    "th_event": {"uk": "Подія", "en": "Event", "zh": "事件", "hi": "घटना", "es": "Evento",
+                 "fr": "Événement", "ar": "الحدث", "pt": "Evento", "de": "Ereignis",
+                 "ja": "イベント"},
+    "add_h2": {"uk": "Додати монітор", "en": "Add a monitor", "zh": "添加监控项",
+               "hi": "मॉनिटर जोड़ें", "es": "Añadir monitor", "fr": "Ajouter un moniteur",
+               "ar": "إضافة مراقِب", "pt": "Adicionar monitor", "de": "Monitor hinzufügen",
+               "ja": "モニターを追加"},
+    "ph_name": {"uk": "Назва (напр. Jellyfin)", "en": "Name (e.g. Jellyfin)",
+                "zh": "名称（如 Jellyfin）", "hi": "नाम (जैसे Jellyfin)",
+                "es": "Nombre (p. ej. Jellyfin)", "fr": "Nom (p. ex. Jellyfin)",
+                "ar": "الاسم (مثل Jellyfin)", "pt": "Nome (ex.: Jellyfin)",
+                "de": "Name (z. B. Jellyfin)", "ja": "名前（例：Jellyfin）"},
+    "ph_target": {"uk": "http://… або host:port або імʼя контейнера",
+                  "en": "http://… or host:port or container name",
+                  "zh": "http://… 或 host:port 或容器名",
+                  "hi": "http://… या host:port या कंटेनर नाम",
+                  "es": "http://… o host:port o nombre del contenedor",
+                  "fr": "http://… ou hôte:port ou nom du conteneur",
+                  "ar": "http://… أو مضيف:منفذ أو اسم الحاوية",
+                  "pt": "http://… ou host:port ou nome do contentor",
+                  "de": "http://… oder Host:Port oder Containername",
+                  "ja": "http://… または host:port またはコンテナ名"},
+    "empty": {"uk": "Моніторів ще немає — додайте перший нижче.",
+              "en": "No monitors yet — add the first one below.",
+              "zh": "还没有监控项——请在下方添加第一个。",
+              "hi": "अभी कोई मॉनिटर नहीं — पहला नीचे जोड़ें।",
+              "es": "Aún no hay monitores — añade el primero abajo.",
+              "fr": "Aucun moniteur pour l'instant — ajoutez le premier ci-dessous.",
+              "ar": "لا توجد مراقِبات بعد — أضِف الأول أدناه.",
+              "pt": "Ainda não há monitores — adicione o primeiro abaixo.",
+              "de": "Noch keine Monitore — füge den ersten unten hinzu.",
+              "ja": "モニターはまだありません — 下で最初の1つを追加してください。"},
+    "ev_up": {"uk": "знову в мережі (up)", "en": "back online (up)", "zh": "重新上线（up）",
+              "hi": "फिर ऑनलाइन (up)", "es": "de nuevo en línea (up)",
+              "fr": "de nouveau en ligne (up)", "ar": "عاد للعمل (up)",
+              "pt": "de novo online (up)", "de": "wieder online (up)", "ja": "再びオンライン（up）"},
+    "ev_down": {"uk": "став недоступним (down)", "en": "became unreachable (down)",
+                "zh": "变为不可达（down）", "hi": "अनुपलब्ध हो गया (down)",
+                "es": "pasó a no disponible (down)", "fr": "est devenu inaccessible (down)",
+                "ar": "أصبح غير متاح (down)", "pt": "ficou inacessível (down)",
+                "de": "nicht mehr erreichbar (down)", "ja": "到達不能になりました（down）"},
+    "no_transitions": {"uk": "переходів ще не було", "en": "no transitions yet",
+                       "zh": "还没有切换记录", "hi": "अभी कोई बदलाव नहीं हुआ",
+                       "es": "aún no ha habido transiciones", "fr": "aucune bascule pour l'instant",
+                       "ar": "لا انتقالات بعد", "pt": "ainda não houve transições",
+                       "de": "noch keine Wechsel", "ja": "まだ遷移はありません"},
+    "no_transitions_short": {"uk": "переходів не було", "en": "no transitions",
+                             "zh": "没有切换记录", "hi": "कोई बदलाव नहीं हुआ",
+                             "es": "no hubo transiciones", "fr": "aucune bascule",
+                             "ar": "لا انتقالات", "pt": "não houve transições",
+                             "de": "keine Wechsel", "ja": "遷移はありません"},
+    "history_empty": {"uk": "історія порожня", "en": "history is empty", "zh": "历史为空",
+                      "hi": "इतिहास खाली है", "es": "el historial está vacío",
+                      "fr": "l'historique est vide", "ar": "السجل فارغ",
+                      "pt": "o histórico está vazio", "de": "Verlauf ist leer",
+                      "ja": "履歴は空です"},
+    "no_data": {"uk": "немає даних", "en": "no data", "zh": "无数据", "hi": "कोई डेटा नहीं",
+                "es": "sin datos", "fr": "aucune donnée", "ar": "لا بيانات", "pt": "sem dados",
+                "de": "keine Daten", "ja": "データなし"},
+    "no_data_24h": {"uk": "немає даних за 24 год", "en": "no data for 24 h",
+                    "zh": "24 小时内无数据", "hi": "24 घंटे का कोई डेटा नहीं",
+                    "es": "sin datos en 24 h", "fr": "aucune donnée sur 24 h",
+                    "ar": "لا بيانات خلال 24 ساعة", "pt": "sem dados nas últimas 24 h",
+                    "de": "keine Daten für 24 Std.", "ja": "24時間のデータなし"},
+    "uptime_24h": {"uk": "Аптайм 24 год", "en": "Uptime 24 h", "zh": "24 小时在线率",
+                   "hi": "24 घंटे का अपटाइम", "es": "Disponibilidad 24 h",
+                   "fr": "Disponibilité 24 h", "ar": "وقت التشغيل 24 ساعة",
+                   "pt": "Uptime 24 h", "de": "Uptime 24 Std.", "ja": "稼働率 24時間"},
+    "last_check": {"uk": "Остання перевірка", "en": "Last check", "zh": "上次检查",
+                   "hi": "अंतिम जाँच", "es": "Última comprobación",
+                   "fr": "Dernière vérification", "ar": "آخر فحص",
+                   "pt": "Última verificação", "de": "Letzte Prüfung", "ja": "最終チェック"},
+    "disabled_short": {"uk": "викл", "en": "off", "zh": "停用", "hi": "बंद", "es": "apag.",
+                       "fr": "désact.", "ar": "متوقف", "pt": "desat.", "de": "aus",
+                       "ja": "停止"},
+    "when_tpl": {"uk": "{ts} ({dur} тому)", "en": "{ts} ({dur} ago)",
+                 "zh": "{ts}（{dur}前）", "hi": "{ts} ({dur} पहले)",
+                 "es": "{ts} (hace {dur})", "fr": "{ts} (il y a {dur})",
+                 "ar": "{ts} ({dur} مضت)", "pt": "{ts} (há {dur})",
+                 "de": "{ts} (vor {dur})", "ja": "{ts}（{dur}前）"},
+    "confirm_delete": {"uk": "Видалити монітор «{name}»?", "en": "Delete monitor «{name}»?",
+                       "zh": "删除监控项「{name}」？", "hi": "मॉनिटर «{name}» हटाएँ?",
+                       "es": "¿Eliminar el monitor «{name}»?",
+                       "fr": "Supprimer le moniteur « {name} » ?",
+                       "ar": "حذف المراقِب «{name}»؟", "pt": "Eliminar o monitor «{name}»?",
+                       "de": "Monitor «{name}» löschen?", "ja": "モニター「{name}」を削除しますか？"},
+    "btn_delete": {"uk": "видалити", "en": "delete", "zh": "删除", "hi": "हटाएँ",
+                   "es": "eliminar", "fr": "supprimer", "ar": "حذف", "pt": "eliminar",
+                   "de": "löschen", "ja": "削除"},
+    "monitor_tpl": {"uk": "Монітор: {name}", "en": "Monitor: {name}", "zh": "监控项：{name}",
+                    "hi": "मॉनिटर: {name}", "es": "Monitor: {name}",
+                    "fr": "Moniteur : {name}", "ar": "المراقِب: {name}",
+                    "pt": "Monitor: {name}", "de": "Monitor: {name}", "ja": "モニター：{name}"},
+    "detail_sub_tpl": {"uk": "{type} · {target} · інтервал {interval} с · аптайм 24 год: {pct}",
+                       "en": "{type} · {target} · interval {interval} s · 24 h uptime: {pct}",
+                       "zh": "{type} · {target} · 间隔 {interval} 秒 · 24 小时在线率：{pct}",
+                       "hi": "{type} · {target} · अंतराल {interval} से · 24 घंटे का अपटाइम: {pct}",
+                       "es": "{type} · {target} · intervalo {interval} s · disponibilidad 24 h: {pct}",
+                       "fr": "{type} · {target} · intervalle {interval} s · disponibilité 24 h : {pct}",
+                       "ar": "{type} · {target} · الفاصل {interval} ث · وقت التشغيل 24 ساعة: {pct}",
+                       "pt": "{type} · {target} · intervalo {interval} s · uptime 24 h: {pct}",
+                       "de": "{type} · {target} · Intervall {interval} Sek. · Uptime 24 Std.: {pct}",
+                       "ja": "{type} · {target} · 間隔 {interval} 秒 · 稼働率 24時間：{pct}"},
+    "detail_avg_tpl": {"uk": " · середній час відповіді: {avg} ms",
+                       "en": " · average response time: {avg} ms",
+                       "zh": " · 平均响应时间：{avg} ms",
+                       "hi": " · औसत प्रतिक्रिया समय: {avg} ms",
+                       "es": " · tiempo de respuesta medio: {avg} ms",
+                       "fr": " · temps de réponse moyen : {avg} ms",
+                       "ar": " · متوسط زمن الاستجابة: {avg} ms",
+                       "pt": " · tempo médio de resposta: {avg} ms",
+                       "de": " · mittlere Antwortzeit: {avg} ms",
+                       "ja": " · 平均応答時間：{avg} ms"},
+    "back_to_list": {"uk": "до списку моніторів", "en": "back to the monitor list",
+                     "zh": "返回监控项列表", "hi": "मॉनिटर सूची पर वापस",
+                     "es": "volver a la lista de monitores",
+                     "fr": "retour à la liste des moniteurs",
+                     "ar": "العودة إلى قائمة المراقِبات", "pt": "voltar à lista de monitores",
+                     "de": "zurück zur Monitorliste", "ja": "モニター一覧に戻る"},
+    "ms_h2": {"uk": "Час відповіді (останні {n} точок)",
+              "en": "Response time (last {n} points)", "zh": "响应时间（最近 {n} 个点）",
+              "hi": "प्रतिक्रिया समय (अंतिम {n} बिंदु)",
+              "es": "Tiempo de respuesta (últimos {n} puntos)",
+              "fr": "Temps de réponse ({n} derniers points)",
+              "ar": "زمن الاستجابة (آخر {n} نقطة)",
+              "pt": "Tempo de resposta (últimos {n} pontos)",
+              "de": "Antwortzeit (letzte {n} Punkte)", "ja": "応答時間（最新 {n} 点）"},
+    "events_h2": {"uk": "Події", "en": "Events", "zh": "事件", "hi": "घटनाएँ",
+                  "es": "Eventos", "fr": "Événements", "ar": "الأحداث", "pt": "Eventos",
+                  "de": "Ereignisse", "ja": "イベント"},
+    "th_transition": {"uk": "Переход", "en": "Change", "zh": "切换", "hi": "बदलाव",
+                      "es": "Cambio", "fr": "Bascule", "ar": "الانتقال", "pt": "Mudança",
+                      "de": "Wechsel", "ja": "遷移"},
+    "history_h2": {"uk": "Історія ({n} точок)", "en": "History ({n} points)",
+                   "zh": "历史（{n} 个点）", "hi": "इतिहास ({n} बिंदु)",
+                   "es": "Historial ({n} puntos)", "fr": "Historique ({n} points)",
+                   "ar": "السجل ({n} نقطة)", "pt": "Histórico ({n} pontos)",
+                   "de": "Verlauf ({n} Punkte)", "ja": "履歴（{n} 点）"},
+    "th_ms": {"uk": "Час відповіді", "en": "Response time", "zh": "响应时间",
+              "hi": "प्रतिक्रिया समय", "es": "Tiempo de respuesta",
+              "fr": "Temps de réponse", "ar": "زمن الاستجابة", "pt": "Tempo de resposta",
+              "de": "Antwortzeit", "ja": "応答時間"},
+    "note_checked": {"uk": "Перевірку всіх моніторів виконано", "en": "All monitors checked",
+                     "zh": "已检查所有监控项", "hi": "सभी मॉनिटर जाँचे गए",
+                     "es": "Se comprobaron todos los monitores",
+                     "fr": "Tous les moniteurs ont été vérifiés",
+                     "ar": "تم فحص جميع المراقِبات", "pt": "Todos os monitores verificados",
+                     "de": "Alle Monitore geprüft", "ja": "すべてのモニターを確認しました"},
+    "note_added": {"uk": "Монітор додано", "en": "Monitor added", "zh": "监控项已添加",
+                   "hi": "मॉनिटर जोड़ा गया", "es": "Monitor añadido", "fr": "Moniteur ajouté",
+                   "ar": "تمت إضافة المراقِب", "pt": "Monitor adicionado",
+                   "de": "Monitor hinzugefügt", "ja": "モニターを追加しました"},
+    "note_toggled": {"uk": "Статус монітора змінено", "en": "Monitor status changed",
+                     "zh": "监控项状态已更改", "hi": "मॉनिटर स्थिति बदली गई",
+                     "es": "Estado del monitor cambiado", "fr": "Statut du moniteur modifié",
+                     "ar": "تم تغيير حالة المراقِب", "pt": "Estado do monitor alterado",
+                     "de": "Monitorstatus geändert", "ja": "モニターの状態を変更しました"},
+    "note_deleted": {"uk": "Монітор видалено", "en": "Monitor deleted", "zh": "监控项已删除",
+                     "hi": "मॉनिटर हटाया गया", "es": "Monitor eliminado",
+                     "fr": "Moniteur supprimé", "ar": "تم حذف المراقِب",
+                     "pt": "Monitor eliminado", "de": "Monitor gelöscht",
+                     "ja": "モニターを削除しました"},
+    "note_err_add": {"uk": "Невірні дані форми", "en": "Invalid form data",
+                     "zh": "表单数据无效", "hi": "फ़ॉर्म डेटा अमान्य",
+                     "es": "Datos del formulario no válidos",
+                     "fr": "Données du formulaire invalides",
+                     "ar": "بيانات النموذج غير صالحة", "pt": "Dados do formulário inválidos",
+                     "de": "Ungültige Formulardaten", "ja": "フォームデータが無効です"},
+    "note_err_notfound": {"uk": "Монітор не знайдено", "en": "Monitor not found",
+                          "zh": "未找到监控项", "hi": "मॉनिटर नहीं मिला",
+                          "es": "Monitor no encontrado", "fr": "Moniteur introuvable",
+                          "ar": "المراقِب غير موجود", "pt": "Monitor não encontrado",
+                          "de": "Monitor nicht gefunden", "ja": "モニターが見つかりません"},
+    "spark_ms_empty": {"uk": "Поки недостатньо даних — перевірка йде кожні {sec} с.",
+                       "en": "Not enough data yet — checks run every {sec} s.",
+                       "zh": "数据还不够——每 {sec} 秒检查一次。",
+                       "hi": "अभी पर्याप्त डेटा नहीं — जाँच हर {sec} सेकंड में होती है।",
+                       "es": "Aún no hay suficientes datos — la comprobación va cada {sec} s.",
+                       "fr": "Pas assez de données pour l'instant — la vérification a lieu toutes les {sec} s.",
+                       "ar": "لا توجد بيانات كافية بعد — الفحص كل {sec} ثانية.",
+                       "pt": "Ainda não há dados suficientes — a verificação ocorre a cada {sec} s.",
+                       "de": "Noch nicht genug Daten — die Prüfung läuft alle {sec} Sek.",
+                       "ja": "まだデータが足りません — {sec} 秒ごとにチェックしています。"},
+    "ms_range_tpl": {"uk": "{t0_s} -> {t1_s} · сер {avg} ms",
+                     "en": "{t0_s} -> {t1_s} · avg {avg} ms",
+                     "zh": "{t0_s} -> {t1_s} · 平均 {avg} ms",
+                     "hi": "{t0_s} -> {t1_s} · औसत {avg} ms",
+                     "es": "{t0_s} -> {t1_s} · media {avg} ms",
+                     "fr": "{t0_s} -> {t1_s} · moy. {avg} ms",
+                     "ar": "{t0_s} -> {t1_s} · متوسط {avg} ms",
+                     "pt": "{t0_s} -> {t1_s} · média {avg} ms",
+                     "de": "{t0_s} -> {t1_s} · Ø {avg} ms",
+                     "ja": "{t0_s} -> {t1_s} · 平均 {avg} ms"},
+    "unit_d": {"uk": "дн", "en": "d", "zh": "天", "hi": "दिन", "es": "d", "fr": "j",
+               "ar": "يوم", "pt": "d", "de": "T", "ja": "日"},
+    "alert_up_tpl": {"uk": "LocalHub: «{name}» знову в мережі ({target})",
+                     "en": "LocalHub: «{name}» is back online ({target})",
+                     "zh": "LocalHub：「{name}」重新上线（{target}）",
+                     "hi": "LocalHub: «{name}» फिर ऑनलाइन है ({target})",
+                     "es": "LocalHub: «{name}» volvió a estar en línea ({target})",
+                     "fr": "LocalHub : « {name} » est de nouveau en ligne ({target})",
+                     "ar": "LocalHub: «{name}» عاد للعمل ({target})",
+                     "pt": "LocalHub: «{name}» voltou a estar online ({target})",
+                     "de": "LocalHub: «{name}» ist wieder online ({target})",
+                     "ja": "LocalHub：「{name}」が再びオンラインになりました（{target}）"},
+    "alert_down_tpl": {"uk": "LocalHub: «{name}» НЕДОСТУПНИЙ ({target})",
+                       "en": "LocalHub: «{name}» is DOWN ({target})",
+                       "zh": "LocalHub：「{name}」不可用（{target}）",
+                       "hi": "LocalHub: «{name}» अनुपलब्ध है ({target})",
+                       "es": "LocalHub: «{name}» NO DISPONIBLE ({target})",
+                       "fr": "LocalHub : « {name} » INDISPONIBLE ({target})",
+                       "ar": "LocalHub: «{name}» غير متاح ({target})",
+                       "pt": "LocalHub: «{name}» INDISPONÍVEL ({target})",
+                       "de": "LocalHub: «{name}» NICHT ERREICHBAR ({target})",
+                       "ja": "LocalHub：「{name}」がダウンしています（{target}）"},
+    "ntfy_up": {"uk": "відновлено", "en": "recovered", "zh": "已恢复", "hi": "पुनर्प्राप्त",
+                "es": "restablecido", "fr": "rétabli", "ar": "تم الاستعادة",
+                "pt": "restaurado", "de": "wiederhergestellt", "ja": "復旧"},
+    "ntfy_down": {"uk": "СЕРВІС ВПАВ", "en": "SERVICE DOWN", "zh": "服务宕机",
+                  "hi": "सेवा डाउन", "es": "SERVICIO CAÍDO", "fr": "SERVICE HORS LIGNE",
+                  "ar": "الخدمة متوقفة", "pt": "SERVIÇO FORA DO AR",
+                  "de": "DIENST AUSGEFALLEN", "ja": "サービスダウン"},
+})
 
 MONITORS_FILE = DATA / "uptime_monitors.json"
 HISTORY_FILE = DATA / "uptime_history.jsonl"
@@ -172,13 +428,14 @@ def _maybe_alert(m, ok):
             st["sent"][mid] = now       # слот резервуємо до відправки
             save_alert_state(st)
         if ok:
-            text = f"LocalHub: «{m['name']}» знову в мережі ({m['target']})"
+            text = _i18n.tr("uptime.alert_up_tpl").format(name=m['name'], target=m['target'])
         else:
-            text = f"LocalHub: «{m['name']}» НЕДОСТУПНИЙ ({m['target']})"
+            text = _i18n.tr("uptime.alert_down_tpl").format(name=m['name'], target=m['target'])
         send_all(cfg, text)
         try:
             from app_notify import send_notify
-            send_notify("LocalHub: " + ("відновлено" if ok else "СЕРВІС ВПАВ"),
+            send_notify("LocalHub: " + (_i18n.tr("uptime.ntfy_up") if ok
+                                        else _i18n.tr("uptime.ntfy_down")),
                         text)
         except Exception:
             pass
@@ -315,7 +572,8 @@ def _spark_uptime(recs, W=200, H=40):
             continue
         pts.append(((i + 0.5) / 24 * (W - 8) + 4, H - 5 - b[1] / b[0] * (H - 10)))
     if len(pts) < 2:
-        return "<span class='mut' style='font-size:11px'>немає даних за 24 год</span>"
+        return (f"<span class='mut' style='font-size:11px'>"
+                f"{_i18n.tr('uptime.no_data_24h')}</span>")
     poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
     return (f"<svg viewBox='0 0 {W} {H}' style='width:100%;height:{H}px;display:block'>"
             f"<rect width='{W}' height='{H}' fill='#12151c'/>"
@@ -328,8 +586,8 @@ def _spark_ms(recs, W=720, H=120):
     """Спарклайн часу відповіді (ms) по точках, як _sparkline в app_stats."""
     pts = sorted((r["t"], int(r["ms"])) for r in recs if r.get("ok"))
     if len(pts) < 2:
-        return ("<p class='mut'>Поки недостатньо даних — перевірка йде кожні "
-                f"{LOOP_SEC} с.</p>")
+        return (f"<p class='mut'>"
+                f"{_i18n.tr('uptime.spark_ms_empty').format(sec=LOOP_SEC)}</p>")
     W2, H2, PAD = W, H, 10
     t0, t1 = pts[0][0], pts[-1][0]
     span = max(t1 - t0, 1)
@@ -354,7 +612,7 @@ def _spark_ms(recs, W=720, H=120):
   <text x='{PAD + 4}' y='{PAD + 12}' fill='#8b94a6' font-size='11'>{mx} ms</text>
   <text x='{PAD + 4}' y='{H2 - PAD - 4}' fill='#8b94a6' font-size='11'>0 ms</text>
   <text x='{W2 - PAD - 90}' y='{PAD + 12}' fill='#8b94a6' font-size='11'>
-    {t0_s} -> {t1_s} · сер {avg} ms</text>
+    {_i18n.tr('uptime.ms_range_tpl').format(t0_s=t0_s, t1_s=t1_s, avg=avg)}</text>
 </svg>"""
 
 
@@ -364,24 +622,27 @@ def _fmt_ts(t):
 
 def _fmt_dur(sec):
     sec = int(sec)
-    if sec < 90: return f"{sec} с"
-    if sec < 5400: return f"{sec // 60} хв"
-    if sec < 172800: return f"{sec // 3600} год {sec % 3600 // 60} хв"
-    return f"{sec // 86400} дн {sec % 86400 // 3600} год"
+    if sec < 90: return f"{sec} {_i18n.tr('time.sec')}"
+    if sec < 5400: return f"{sec // 60} {_i18n.tr('time.m')}"
+    if sec < 172800: return (f"{sec // 3600} {_i18n.tr('time.h')} "
+                             f"{sec % 3600 // 60} {_i18n.tr('time.m')}")
+    return (f"{sec // 86400} {_i18n.tr('uptime.unit_d')} "
+            f"{sec % 86400 // 3600} {_i18n.tr('time.h')}")
 
 
 # ---------- сторінки ----------
 
-_NOTE_OK = {"checked": "Перевірку всіх моніторів виконано", "added": "Монітор додано",
-            "toggled": "Статус монітора змінено", "deleted": "Монітор видалено"}
-_NOTE_ERR = {"add": "Невірні дані форми", "notfound": "Монітор не знайдено"}
+# коди flash -> ключі tr (текст береться мовою користувача під час рендера)
+_NOTE_OK = {"checked": "uptime.note_checked", "added": "uptime.note_added",
+            "toggled": "uptime.note_toggled", "deleted": "uptime.note_deleted"}
+_NOTE_ERR = {"add": "uptime.note_err_add", "notfound": "uptime.note_err_notfound"}
 
 
 def _note(ok="", err=""):
     if ok:
-        return f"<div class='top-note ok'>{e(_NOTE_OK.get(ok.split(':', 1)[0], ok))}</div>"
+        return f"<div class='top-note ok'>{e(_i18n.tr(_NOTE_OK.get(ok.split(':', 1)[0], ok)))}</div>"
     if err:
-        return f"<div class='top-note err'>{e(_NOTE_ERR.get(err, err))}</div>"
+        return f"<div class='top-note err'>{e(_i18n.tr(_NOTE_ERR.get(err, err)))}</div>"
     return ""
 
 
@@ -407,13 +668,18 @@ def uptime_page(req: Request, ok: str = "", err: str = ""):
         dot = "up" if (last and last.get("ok")) else "down"
         if not last:
             dot = "down"
-            status = "<span class='mut'>немає даних</span>"
+            status = f"<span class='mut'>{_i18n.tr('uptime.no_data')}</span>"
         else:
             status = (f"<span class='ok'>up · {last['ms']} ms</span>" if last.get("ok")
                       else f"<span class='err'>down · {e(str(last.get('err'))[:40])}</span>")
-        when = _fmt_ts(last["t"]) + " (" + _fmt_dur(time.time() - last["t"]) + " тому)" if last else "—"
+        when = (_i18n.tr("uptime.when_tpl").format(ts=_fmt_ts(last["t"]),
+                                                   dur=_fmt_dur(time.time() - last["t"]))
+                if last else "—")
         pct_s = f"{pct:.1f} %" if pct is not None else "—"
-        en = "" if m.get("enabled") else " <span class='badge warn'>викл</span>"
+        en = ("" if m.get("enabled")
+              else f" <span class='badge warn'>{_i18n.tr('uptime.disabled_short')}</span>")
+        # текст підтвердження формуємо окремо: e() один раз навколо всього (імені теж)
+        cfd = e(_i18n.tr("uptime.confirm_delete").format(name=m['name']))
         cards += f"""
 <div class='card'>
   <div style='display:flex;justify-content:space-between;align-items:center;gap:8px'>
@@ -421,56 +687,59 @@ def uptime_page(req: Request, ok: str = "", err: str = ""):
     <span class='badge'>{e(m['type'])}{en}</span>
   </div>
   <div class='mut' style='font-size:12px;word-break:break-all'>{e(m['target'])}</div>
-  <div class='kv'><span>Статус</span><span>{status}</span></div>
-  <div class='kv'><span>Аптайм 24 год</span><span>{pct_s}</span></div>
-  <div class='kv'><span>Остання перевірка</span><span>{e(when)}</span></div>
+  <div class='kv'><span>{_i18n.tr('ui.status')}</span><span>{status}</span></div>
+  <div class='kv'><span>{_i18n.tr('uptime.uptime_24h')}</span><span>{pct_s}</span></div>
+  <div class='kv'><span>{_i18n.tr('uptime.last_check')}</span><span>{e(when)}</span></div>
   {_spark_uptime(h)}
   <div style='margin-top:8px;display:flex;gap:6px;flex-wrap:wrap'>
-    <a class='badge' href='/uptime/detail?id={m['id']}'>деталі</a>
+    <a class='badge' href='/uptime/detail?id={m['id']}'>{_i18n.tr('ui.details')}</a>
     <form class='inline' method='post' action='/uptime/toggle'>
       <input type='hidden' name='id' value='{m['id']}'>
-      <button class='gray' type='submit'>{'увімкнути' if not m.get('enabled') else 'вимкнути'}</button></form>
+      <button class='gray' type='submit'>{_i18n.tr('ui.on') if not m.get('enabled') else _i18n.tr('ui.off')}</button></form>
     <form class='inline' method='post' action='/uptime/delete'
-          onsubmit="return confirm('Видалити монітор «{e(m['name'])}»?')">
+          onsubmit="return confirm('{cfd}')">
       <input type='hidden' name='id' value='{m['id']}'>
-      <button class='danger' type='submit'>видалити</button></form>
+      <button class='danger' type='submit'>{_i18n.tr('uptime.btn_delete')}</button></form>
   </div>
 </div>"""
     if not cards:
-        cards = "<p class='mut'>Моніторів ще немає — додайте перший нижче.</p>"
+        cards = f"<p class='mut'>{_i18n.tr('uptime.empty')}</p>"
 
+    ev_up_lbl = f"<span class=ok>{_i18n.tr('uptime.ev_up')}</span>"
+    ev_down_lbl = f"<span class=err>{_i18n.tr('uptime.ev_down')}</span>"
     ev_rows = "".join(
         f"<tr><td>{e(_fmt_ts(t))}</td><td>{e(name)}</td>"
-        f"<td>{'<span class=ok>знову в мережі (up)</span>' if ok is True else '<span class=err>став недоступним (down)</span>'}</td></tr>"
-        for t, name, ok in evs) or "<tr><td colspan='3' class='mut'>переходів ще не було</td></tr>"
+        f"<td>{ev_up_lbl if ok is True else ev_down_lbl}</td></tr>"
+        for t, name, ok in evs
+    ) or f"<tr><td colspan='3' class='mut'>{_i18n.tr('uptime.no_transitions')}</td></tr>"
 
-    iv_opts = "".join(f"<option value='{s}'>{s} с</option>" for s in INTERVALS)
+    iv_opts = "".join(f"<option value='{s}'>{s} {_i18n.tr('time.sec')}</option>" for s in INTERVALS)
     tp_opts = "".join(f"<option value='{t}'>{t}</option>" for t in TYPES)
-    body = head("Моніторинг", "Статус домашніх сервісів: http / tcp / docker, історія та сповіщення") + _note(ok=ok, err=err) + f"""
+    body = head(_i18n.tr("nav.uptime"), _i18n.tr("uptime.sub")) + _note(ok=ok, err=err) + f"""
 <div class='row' style='margin:12px 0'>
   <form class='inline' method='post' action='/uptime/check-now'>
-    <button type='submit'>Перевірити все зараз</button></form>
+    <button type='submit'>{_i18n.tr('uptime.check_now')}</button></form>
 </div>
-<h2>Монітори ({len(mons)})</h2>
+<h2>{_i18n.tr('uptime.mons_h2').format(n=len(mons))}</h2>
 <div class='grid'>{cards}</div>
-<h2>Останні переходи up/down</h2>
+<h2>{_i18n.tr('uptime.trans_h2')}</h2>
 <div class='card'><table>
-<tr><th>Час</th><th>Монітор</th><th>Подія</th></tr>
+<tr><th>{_i18n.tr('uptime.th_time')}</th><th>{_i18n.tr('uptime.th_monitor')}</th><th>{_i18n.tr('uptime.th_event')}</th></tr>
 {ev_rows}
 </table></div>
-<h2>Додати монітор</h2>
+<h2>{_i18n.tr('uptime.add_h2')}</h2>
 <div class='card'>
 <form method='post' action='/uptime/add'>
   <div class='row'>
-    <input name='name' placeholder='Назва (напр. Jellyfin)' required maxlength='60' style='flex:1;min-width:180px'>
+    <input name='name' placeholder='{e(_i18n.tr('uptime.ph_name'))}' required maxlength='60' style='flex:1;min-width:180px'>
     <select name='type'>{tp_opts}</select>
-    <input name='target' placeholder='http://… або host:port або імʼя контейнера' required maxlength='300' style='flex:2;min-width:240px'>
+    <input name='target' placeholder='{e(_i18n.tr('uptime.ph_target'))}' required maxlength='300' style='flex:2;min-width:240px'>
     <select name='interval'>{iv_opts}</select>
-    <button type='submit'>Додати</button>
+    <button type='submit'>{_i18n.tr('ui.add')}</button>
   </div>
 </form>
 </div>"""
-    return page("Моніторинг", body, active="/uptime")
+    return page(_i18n.tr("nav.uptime"), body, active="/uptime")
 
 
 @router.get("/uptime/detail")
@@ -493,27 +762,31 @@ def uptime_detail(req: Request, id: int = 0):
         f"<tr><td>{e(_fmt_ts(r['t']))}</td>"
         f"<td>{'<span class=ok>up</span>' if r.get('ok') else '<span class=err>down</span>'}</td>"
         f"<td>{r['ms']} ms</td><td class='mut'>{e(str(r.get('err'))[:80])}</td></tr>"
-        for r in reversed(pts)) or "<tr><td colspan='4' class='mut'>історія порожня</td></tr>"
+        for r in reversed(pts)
+    ) or f"<tr><td colspan='4' class='mut'>{_i18n.tr('uptime.history_empty')}</td></tr>"
     ev_rows = "".join(
         f"<tr><td>{e(_fmt_ts(t))}</td>"
         f"<td>{'<span class=ok>up</span>' if ok is True else '<span class=err>down</span>'}</td></tr>"
-        for t, _, ok in evs) or "<tr><td colspan='2' class='mut'>переходів не було</td></tr>"
+        for t, _, ok in evs
+    ) or f"<tr><td colspan='2' class='mut'>{_i18n.tr('uptime.no_transitions_short')}</td></tr>"
 
-    body = head(f"Монітор: {e(m['name'])}",
-                f"{e(m['type'])} · {e(m['target'])} · інтервал {m['interval_sec']} с · "
-                f"аптайм 24 год: {f'{pct:.1f} %' if pct is not None else '—'}"
-                + (f" · середній час відповіді: {avg} ms" if avg is not None else "")) + f"""
-<p><a href='/uptime'>до списку моніторів</a></p>
-<h2>Час відповіді (останні {len(pts)} точок)</h2>
+    pct_s = f"{pct:.1f} %" if pct is not None else "—"
+    sub = _i18n.tr("uptime.detail_sub_tpl").format(type=e(m['type']), target=e(m['target']),
+                                                   interval=m['interval_sec'], pct=pct_s)
+    if avg is not None:
+        sub += _i18n.tr("uptime.detail_avg_tpl").format(avg=avg)
+    body = head(_i18n.tr("uptime.monitor_tpl").format(name=e(m['name'])), sub) + f"""
+<p><a href='/uptime'>{_i18n.tr('uptime.back_to_list')}</a></p>
+<h2>{_i18n.tr('uptime.ms_h2').format(n=len(pts))}</h2>
 <div class='card'>{_spark_ms(pts)}</div>
-<h2>Події</h2>
-<div class='card'><table><tr><th>Час</th><th>Переход</th></tr>{ev_rows}</table></div>
-<h2>Історія ({len(pts)} точок)</h2>
+<h2>{_i18n.tr('uptime.events_h2')}</h2>
+<div class='card'><table><tr><th>{_i18n.tr('uptime.th_time')}</th><th>{_i18n.tr('uptime.th_transition')}</th></tr>{ev_rows}</table></div>
+<h2>{_i18n.tr('uptime.history_h2').format(n=len(pts))}</h2>
 <div class='card' style='max-height:480px;overflow-y:auto'><table>
-<tr><th>Час</th><th>Статус</th><th>Час відповіді</th><th>Помилка</th></tr>
+<tr><th>{_i18n.tr('uptime.th_time')}</th><th>{_i18n.tr('ui.status')}</th><th>{_i18n.tr('uptime.th_ms')}</th><th>{_i18n.tr('ui.error')}</th></tr>
 {rows}
 </table></div>"""
-    return page(f"Монітор: {m['name']}", body, active="/uptime")
+    return page(_i18n.tr("uptime.monitor_tpl").format(name=m['name']), body, active="/uptime")
 
 
 # ---------- дії ----------

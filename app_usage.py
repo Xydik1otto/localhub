@@ -15,6 +15,226 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from common import DATA, audit, e, gpu_info, head, ollama_api, page, run_cmd, session_ok, set_ip
 
+import i18n as _i18n
+
+# Ключі сторінки «Використання» (реєстрація модуля; uk-значення дослівні)
+_i18n.register("usage", {
+    "subtitle": {"uk": "Запити API-шлюзу, токени, енергія GPU — снапшот кожні 15 хв та при відкритті сторінки (раз на 5 хв)",
+                 "en": "API gateway requests, tokens, GPU energy — snapshot every 15 min and when the page is opened (once per 5 min)",
+                 "zh": "API 网关请求、token、GPU 能耗——每 15 分钟及打开页面时生成快照（最多每 5 分钟一次）",
+                 "hi": "API गेटवे अनुरोध, टोकन, GPU ऊर्जा — हर 15 मिनट और पेज खोलने पर स्नैपशॉट (अधिकतम 5 मिनट में एक बार)",
+                 "es": "Solicitudes del gateway API, tokens, energía de la GPU — instantánea cada 15 min y al abrir la página (una vez cada 5 min)",
+                 "fr": "Requêtes de la passerelle API, tokens, énergie GPU — instantané toutes les 15 min et à l'ouverture de la page (une fois toutes les 5 min)",
+                 "ar": "طلبات بوابة API والرموز وطاقة GPU — لقطة كل 15 دقيقة وعند فتح الصفحة (مرة واحدة كحد أقصى كل 5 دقائق)",
+                 "pt": "Pedidos do gateway API, tokens, energia da GPU — instantâneo a cada 15 min e ao abrir a página (no máximo uma vez a cada 5 min)",
+                 "de": "API-Gateway-Anfragen, Token, GPU-Energie — Snapshot alle 15 Min. und beim Öffnen der Seite (höchstens alle 5 Min.)",
+                 "ja": "APIゲートウェイのリクエスト、トークン、GPUエネルギー — 15分ごととページを開いたときにスナップショット（最短5分間隔）"},
+    "spark_empty": {"uk": "Поки недостатньо даних — снапшот робиться кожні 15 хв (і при відкритті цієї сторінки, максимум раз на 5 хв).",
+                    "en": "Not enough data yet — a snapshot is taken every 15 min (and when this page is opened, at most once per 5 min).",
+                    "zh": "数据尚不足——每 15 分钟生成一次快照（打开此页面时也会生成，最多每 5 分钟一次）。",
+                    "hi": "अभी पर्याप्त डेटा नहीं है — स्नैपशॉट हर 15 मिनट में लिया जाता है (इस पेज को खोलने पर भी, अधिकतम 5 मिनट में एक बार)।",
+                    "es": "Aún no hay suficientes datos — la instantánea se toma cada 15 min (y al abrir esta página, como máximo una vez cada 5 min).",
+                    "fr": "Pas encore assez de données — un instantané est pris toutes les 15 min (et à l'ouverture de cette page, au plus une fois toutes les 5 min).",
+                    "ar": "لا توجد بيانات كافية بعد — تُؤخذ اللقطة كل 15 دقيقة (وأيضًا عند فتح هذه الصفحة، مرة واحدة كحد أقصى كل 5 دقائق).",
+                    "pt": "Ainda não há dados suficientes — o instantâneo é feito a cada 15 min (e ao abrir esta página, no máximo uma vez a cada 5 min).",
+                    "de": "Noch nicht genug Daten — ein Snapshot wird alle 15 Min. erstellt (auch beim Öffnen dieser Seite, höchstens alle 5 Min.).",
+                    "ja": "まだデータが足りません — スナップショットは15分ごとに作成されます（このページを開いたときも、最短5分間隔）。"},
+    "w_tpl": {"uk": "{x} Вт", "en": "{x} W", "zh": "{x} 瓦", "hi": "{x} W",
+              "es": "{x} W", "fr": "{x} W", "ar": "{x} واط", "pt": "{x} W",
+              "de": "{x} W", "ja": "{x} W"},
+    "h_power24": {"uk": "Потужність GPU за 24 години", "en": "GPU power over 24 hours",
+                  "zh": "24 小时 GPU 功耗", "hi": "24 घंटे में GPU शक्ति",
+                  "es": "Potencia de la GPU en 24 horas", "fr": "Puissance GPU sur 24 heures",
+                  "ar": "استطاعة GPU خلال 24 ساعة", "pt": "Potência da GPU em 24 horas",
+                  "de": "GPU-Leistung über 24 Stunden", "ja": "24時間のGPU消費電力"},
+    "svg_zero": {"uk": "0 Вт", "en": "0 W", "zh": "0 瓦", "hi": "0 W",
+                 "es": "0 W", "fr": "0 W", "ar": "0 واط", "pt": "0 W",
+                 "de": "0 W", "ja": "0 W"},
+    "svg_avgmax": {"uk": "сер {x} Вт · макс {y} Вт", "en": "avg {x} W · max {y} W",
+                   "zh": "平均 {x} 瓦 · 峰值 {y} 瓦", "hi": "औसत {x} W · अधिकतम {y} W",
+                   "es": "media {x} W · máx {y} W", "fr": "moy. {x} W · max {y} W",
+                   "ar": "متوسط {x} واط · الحد الأقصى {y} واط", "pt": "média {x} W · máx {y} W",
+                   "de": "Ø {x} W · max {y} W", "ja": "平均 {x} W · 最大 {y} W"},
+    "bars_empty": {"uk": "Даних ще немає.", "en": "No data yet.",
+                   "zh": "暂无数据。", "hi": "अभी कोई डेटा नहीं है।",
+                   "es": "Aún no hay datos.", "fr": "Pas encore de données.",
+                   "ar": "لا توجد بيانات بعد.", "pt": "Ainda não há dados.",
+                   "de": "Noch keine Daten.", "ja": "まだデータがありません。"},
+    "flash_saved": {"uk": "Ціну електроенергії збережено.", "en": "Electricity price saved.",
+                    "zh": "电价已保存。", "hi": "बिजली की कीमत सहेजी गई।",
+                    "es": "Precio de la electricidad guardado.", "fr": "Prix de l'électricité enregistré.",
+                    "ar": "تم حفظ سعر الكهرباء.", "pt": "Preço da eletricidade guardado.",
+                    "de": "Strompreis gespeichert.", "ja": "電気料金を保存しました。"},
+    "flash_err": {"uk": "Некоректне значення ціни — введіть число.", "en": "Invalid price value — enter a number.",
+                  "zh": "价格值无效——请输入数字。", "hi": "कीमत का मान अमान्य है — संख्या दर्ज करें।",
+                  "es": "Valor de precio no válido — introduzca un número.", "fr": "Valeur de prix invalide — saisissez un nombre.",
+                  "ar": "قيمة السعر غير صالحة — أدخل رقمًا.", "pt": "Valor de preço inválido — introduza um número.",
+                  "de": "Ungültiger Preiswert — eine Zahl eingeben.", "ja": "価格の値が無効です — 数値を入力してください。"},
+    "card_tokens": {"uk": "Токенів за 24 год (prompt+eval)", "en": "Tokens in 24 h (prompt+eval)",
+                    "zh": "24 小时 token 数（prompt+eval）", "hi": "24 घंटे में टोकन (prompt+eval)",
+                    "es": "Tokens en 24 h (prompt+eval)", "fr": "Tokens sur 24 h (prompt+eval)",
+                    "ar": "الرموز خلال 24 ساعة (prompt+eval)", "pt": "Tokens em 24 h (prompt+eval)",
+                    "de": "Token in 24 Std. (prompt+eval)", "ja": "24時間のトークン（prompt+eval）"},
+    "card_reqs": {"uk": "Запитів за 24 год (успішних {x})", "en": "Requests in 24 h ({x} successful)",
+                  "zh": "24 小时请求数（成功 {x}）", "hi": "24 घंटे में अनुरोध ({x} सफल)",
+                  "es": "Solicitudes en 24 h ({x} con éxito)", "fr": "Requêtes sur 24 h ({x} réussies)",
+                  "ar": "الطلبات خلال 24 ساعة ({x} ناجحة)", "pt": "Pedidos em 24 h ({x} com êxito)",
+                  "de": "Anfragen in 24 Std. ({x} erfolgreich)", "ja": "24時間のリクエスト（成功 {x}）"},
+    "card_kwh": {"uk": "кВт·год GPU за 24 год", "en": "kWh GPU in 24 h",
+                 "zh": "24 小时 GPU 千瓦时", "hi": "24 घंटे में GPU kWh",
+                 "es": "kWh de GPU en 24 h", "fr": "kWh GPU sur 24 h",
+                 "ar": "كيلوواط ساعة GPU خلال 24 ساعة", "pt": "kWh de GPU em 24 h",
+                 "de": "kWh GPU in 24 Std.", "ja": "24時間のGPU消費電力量（kWh）"},
+    "card_avg_w": {"uk": "Середня потужність GPU за 24 год", "en": "Average GPU power in 24 h",
+                   "zh": "24 小时 GPU 平均功率", "hi": "24 घंटे में औसत GPU शक्ति",
+                   "es": "Potencia media de la GPU en 24 h", "fr": "Puissance moyenne du GPU sur 24 h",
+                   "ar": "متوسط استطاعة GPU خلال 24 ساعة", "pt": "Potência média da GPU em 24 h",
+                   "de": "Durchschnittliche GPU-Leistung in 24 Std.", "ja": "24時間のGPU平均電力"},
+    "kv_kwh24": {"uk": "кВт·год за 24 год", "en": "kWh in 24 h",
+                 "zh": "24 小时千瓦时", "hi": "24 घंटे में kWh",
+                 "es": "kWh en 24 h", "fr": "kWh sur 24 h",
+                 "ar": "كيلوواط ساعة خلال 24 ساعة", "pt": "kWh em 24 h",
+                 "de": "kWh in 24 Std.", "ja": "24時間のkWh"},
+    "kv_kwh7": {"uk": "кВт·год за 7 днів", "en": "kWh in 7 days",
+                "zh": "7 天千瓦时", "hi": "7 दिनों में kWh",
+                "es": "kWh en 7 días", "fr": "kWh sur 7 jours",
+                "ar": "كيلوواط ساعة خلال 7 أيام", "pt": "kWh em 7 dias",
+                "de": "kWh in 7 Tagen", "ja": "7日間のkWh"},
+    "kv_cost24": {"uk": "≈ вартість за 24 год", "en": "≈ cost for 24 h",
+                  "zh": "≈ 24 小时费用", "hi": "≈ 24 घंटे की लागत",
+                  "es": "≈ coste de 24 h", "fr": "≈ coût sur 24 h",
+                  "ar": "≈ التكلفة خلال 24 ساعة", "pt": "≈ custo de 24 h",
+                  "de": "≈ Kosten für 24 Std.", "ja": "≈ 24時間のコスト"},
+    "kv_cost7": {"uk": "≈ вартість за 7 днів", "en": "≈ cost for 7 days",
+                 "zh": "≈ 7 天费用", "hi": "≈ 7 दिनों की लागत",
+                 "es": "≈ coste de 7 días", "fr": "≈ coût sur 7 jours",
+                 "ar": "≈ التكلفة خلال 7 أيام", "pt": "≈ custo de 7 dias",
+                 "de": "≈ Kosten für 7 Tage", "ja": "≈ 7日間のコスト"},
+    "uah_tpl": {"uk": "{x} ₴", "en": "{x} ₴", "zh": "{x} ₴", "hi": "{x} ₴",
+                "es": "{x} ₴", "fr": "{x} ₴", "ar": "{x} ₴", "pt": "{x} ₴",
+                "de": "{x} ₴", "ja": "{x} ₴"},
+    "kv_cost_lbl": {"uk": "Вартість", "en": "Cost", "zh": "费用", "hi": "लागत",
+                    "es": "Coste", "fr": "Coût", "ar": "التكلفة", "pt": "Custo",
+                    "de": "Kosten", "ja": "コスト"},
+    "kv_cost_hint": {"uk": "вкажіть ціну кВт·год у формі нижче", "en": "enter the kWh price in the form below",
+                     "zh": "请在下方表单中填写每千瓦时的价格", "hi": "नीचे फ़ॉर्म में kWh की कीमत दर्ज करें",
+                     "es": "indique el precio del kWh en el formulario inferior", "fr": "indiquez le prix du kWh dans le formulaire ci-dessous",
+                     "ar": "أدخل سعر الكيلوواط ساعة في النموذج أدناه", "pt": "indique o preço do kWh no formulário abaixo",
+                     "de": "kWh-Preis im Formular unten eingeben", "ja": "下のフォームで1 kWhあたりの価格を入力してください"},
+    "kv_prec_lbl": {"uk": "Точність", "en": "Accuracy", "zh": "精度", "hi": "सटीकता",
+                    "es": "Precisión", "fr": "Précision", "ar": "الدقة", "pt": "Precisão",
+                    "de": "Genauigkeit", "ja": "精度"},
+    "kv_prec_hint": {"uk": "поки замало точок — оцінка приблизна", "en": "too few points yet — the estimate is approximate",
+                     "zh": "数据点还太少——估算仅为近似值", "hi": "अभी बहुत कम बिंदु हैं — अनुमान लगभग है",
+                     "es": "aún hay pocos puntos — la estimación es aproximada", "fr": "trop peu de points pour l'instant — l'estimation est approximative",
+                     "ar": "نقاط قليلة جدًا حتى الآن — التقدير تقريبي", "pt": "ainda há poucos pontos — a estimativa é aproximada",
+                     "de": "noch zu wenige Punkte — die Schätzung ist ungefähr", "ja": "まだデータ点が少なすぎます — 推定は概算です"},
+    "reqs_tpl": {"uk": "{x} запитів", "en": "{x} requests", "zh": "{x} 个请求", "hi": "{x} अनुरोध",
+                 "es": "{x} solicitudes", "fr": "{x} requêtes", "ar": "{x} طلبات", "pt": "{x} pedidos",
+                 "de": "{x} Anfragen", "ja": "{x} リクエスト"},
+    "ok_pct_tpl": {"uk": "{x}% ок", "en": "{x}% ok", "zh": "{x}% 正常", "hi": "{x}% ठीक",
+                   "es": "{x}% ok", "fr": "{x}% ok", "ar": "{x}% سليم", "pt": "{x}% ok",
+                   "de": "{x}% ok", "ja": "{x}% OK"},
+    "keys_empty": {"uk": "За 24 год запитів через API-шлюз не було", "en": "No requests through the API gateway in 24 h",
+                   "zh": "24 小时内没有经 API 网关的请求", "hi": "24 घंटे में API गेटवे से कोई अनुरोध नहीं",
+                   "es": "En 24 h no hubo solicitudes por el gateway API", "fr": "Aucune requête via la passerelle API en 24 h",
+                   "ar": "خلال 24 ساعة لم تكن هناك طلبات عبر بوابة API", "pt": "Em 24 h não houve pedidos pelo gateway API",
+                   "de": "In 24 Std. keine Anfragen über das API-Gateway", "ja": "24時間以内にAPIゲートウェイ経由のリクエストはありません"},
+    "swap_empty": {"uk": "За 7 днів swap-подій не було", "en": "No swap events in 7 days",
+                   "zh": "7 天内没有 swap 事件", "hi": "7 दिनों में कोई swap घटना नहीं",
+                   "es": "En 7 días no hubo eventos de swap", "fr": "Aucun événement de swap en 7 jours",
+                   "ar": "خلال 7 أيام لم تكن هناك أحداث swap", "pt": "Em 7 dias não houve eventos de swap",
+                   "de": "In 7 Tagen keine Swap-Ereignisse", "ja": "7日間以内にswapイベントはありません"},
+    "h_tokens": {"uk": "Токени", "en": "Tokens", "zh": "Token", "hi": "टोकन",
+                 "es": "Tokens", "fr": "Tokens", "ar": "الرموز", "pt": "Tokens",
+                 "de": "Token", "ja": "トークン"},
+    "th_prompt24": {"uk": "prompt за 24 год", "en": "prompt in 24 h",
+                    "zh": "prompt（24 小时）", "hi": "prompt (24 घंटे)",
+                    "es": "prompt en 24 h", "fr": "prompt sur 24 h",
+                    "ar": "prompt خلال 24 ساعة", "pt": "prompt em 24 h",
+                    "de": "prompt in 24 Std.", "ja": "prompt（24時間）"},
+    "th_eval24": {"uk": "eval за 24 год", "en": "eval in 24 h",
+                  "zh": "eval（24 小时）", "hi": "eval (24 घंटे)",
+                  "es": "eval en 24 h", "fr": "eval sur 24 h",
+                  "ar": "eval خلال 24 ساعة", "pt": "eval em 24 h",
+                  "de": "eval in 24 Std.", "ja": "eval（24時間）"},
+    "th_total7": {"uk": "Всього за 7 днів", "en": "Total in 7 days",
+                  "zh": "7 天合计", "hi": "7 दिनों में कुल",
+                  "es": "Total en 7 días", "fr": "Total sur 7 jours",
+                  "ar": "الإجمالي خلال 7 أيام", "pt": "Total em 7 dias",
+                  "de": "Gesamt in 7 Tagen", "ja": "7日間の合計"},
+    "tok_inactive": {"uk": "Облік токенів поки неактивний — полів токенів у apigw_log немає. Після підключення record_usage(model, prompt_t, eval_t) в app_apigw / app_swap сюди з'явиться статистика (prompt/eval токени по моделях).",
+                     "en": "Token accounting is not active yet — there are no token fields in apigw_log. Once record_usage(model, prompt_t, eval_t) is wired up in app_apigw / app_swap, statistics will appear here (prompt/eval tokens per model).",
+                     "zh": "Token 统计尚未启用——apigw_log 中没有 token 字段。在 app_apigw / app_swap 中接入 record_usage(model, prompt_t, eval_t) 后，这里会出现统计（各模型的 prompt/eval token）。",
+                     "hi": "टोकन अकाउंटिंग अभी निष्क्रिय है — apigw_log में टोकन फ़ील्ड नहीं हैं। app_apigw / app_swap में record_usage(model, prompt_t, eval_t) जोड़ने के बाद यहाँ आंकड़े दिखेंगे (मॉडल के अनुसार prompt/eval टोकन)।",
+                     "es": "El registro de tokens aún no está activo — no hay campos de tokens en apigw_log. Tras conectar record_usage(model, prompt_t, eval_t) en app_apigw / app_swap, aquí aparecerán las estadísticas (tokens prompt/eval por modelo).",
+                     "fr": "Le suivi des tokens n'est pas encore actif — aucun champ de tokens dans apigw_log. Une fois record_usage(model, prompt_t, eval_t) branché dans app_apigw / app_swap, les statistiques apparaîtront ici (tokens prompt/eval par modèle).",
+                     "ar": "محاسبة الرموز غير مفعلة بعد — لا توجد حقول رموز في apigw_log. بعد توصيل record_usage(model, prompt_t, eval_t) في app_apigw / app_swap ستظهر الإحصائيات هنا (رموز prompt/eval لكل نموذج).",
+                     "pt": "A contabilidade de tokens ainda não está ativa — não há campos de tokens no apigw_log. Depois de ligar record_usage(model, prompt_t, eval_t) em app_apigw / app_swap, as estatísticas aparecerão aqui (tokens prompt/eval por modelo).",
+                     "de": "Die Token-Erfassung ist noch nicht aktiv — keine Token-Felder in apigw_log. Sobald record_usage(model, prompt_t, eval_t) in app_apigw / app_swap angebunden ist, erscheinen hier Statistiken (prompt/eval-Token pro Modell).",
+                     "ja": "トークンの計測はまだ無効です — apigw_log にトークン項目がありません。app_apigw / app_swap で record_usage(model, prompt_t, eval_t) を接続すると、ここに統計が表示されます（モデル別の prompt/eval トークン）。"},
+    "h_energy": {"uk": "Енергія та вартість", "en": "Energy and cost",
+                 "zh": "能耗与费用", "hi": "ऊर्जा और लागत",
+                 "es": "Energía y coste", "fr": "Énergie et coût",
+                 "ar": "الطاقة والتكلفة", "pt": "Energia e custo",
+                 "de": "Energie und Kosten", "ja": "エネルギーとコスト"},
+    "h_top7": {"uk": "Топ моделей за 7 днів (успішні запити)", "en": "Top models in 7 days (successful requests)",
+               "zh": "7 天热门模型（成功请求）", "hi": "7 दिनों में शीर्ष मॉडल (सफल अनुरोध)",
+               "es": "Modelos principales en 7 días (solicitudes con éxito)", "fr": "Top modèles sur 7 jours (requêtes réussies)",
+               "ar": "أفضل النماذج خلال 7 أيام (طلبات ناجحة)", "pt": "Top de modelos em 7 dias (pedidos com êxito)",
+               "de": "Top-Modelle in 7 Tagen (erfolgreiche Anfragen)", "ja": "7日間の上位モデル（成功リクエスト）"},
+    "h_keys24": {"uk": "Активність ключів API-шлюзу за 24 години", "en": "API gateway key activity in 24 hours",
+                 "zh": "24 小时内 API 网关密钥活动", "hi": "24 घंटे में API गेटवे कुंजी गतिविधि",
+                 "es": "Actividad de claves del gateway API en 24 horas", "fr": "Activité des clés de la passerelle API sur 24 heures",
+                 "ar": "نشاط مفاتيح بوابة API خلال 24 ساعة", "pt": "Atividade das chaves do gateway API em 24 horas",
+                 "de": "API-Gateway-Schlüsselaktivität in 24 Stunden", "ja": "24時間のAPIゲートウェイキーの利用状況"},
+    "th_key_prefix": {"uk": "Префікс ключа", "en": "Key prefix", "zh": "密钥前缀", "hi": "कुंजी उपसर्ग",
+                      "es": "Prefijo de clave", "fr": "Préfixe de clé", "ar": "بادئة المفتاح", "pt": "Prefixo da chave",
+                      "de": "Schlüsselpräfix", "ja": "キーのプレフィックス"},
+    "th_reqs": {"uk": "Запитів", "en": "Requests", "zh": "请求数", "hi": "अनुरोध",
+                "es": "Solicitudes", "fr": "Requêtes", "ar": "الطلبات", "pt": "Pedidos",
+                "de": "Anfragen", "ja": "リクエスト"},
+    "th_errors": {"uk": "Помилок", "en": "Errors", "zh": "错误数", "hi": "त्रुटियाँ",
+                  "es": "Errores", "fr": "Erreurs", "ar": "الأخطاء", "pt": "Erros",
+                  "de": "Fehler", "ja": "エラー"},
+    "th_success": {"uk": "Успішність", "en": "Success rate", "zh": "成功率", "hi": "सफलता दर",
+                   "es": "Éxito", "fr": "Réussite", "ar": "نسبة النجاح", "pt": "Êxito",
+                   "de": "Erfolgsquote", "ja": "成功率"},
+    "h_swap7": {"uk": "Swap-події за 7 днів", "en": "Swap events in 7 days",
+                "zh": "7 天内的 swap 事件", "hi": "7 दिनों में swap घटनाएँ",
+                "es": "Eventos de swap en 7 días", "fr": "Événements de swap sur 7 jours",
+                "ar": "أحداث swap خلال 7 أيام", "pt": "Eventos de swap em 7 dias",
+                "de": "Swap-Ereignisse in 7 Tagen", "ja": "7日間のswapイベント"},
+    "th_loads": {"uk": "Завантажень (load)", "en": "Loads (load)", "zh": "加载次数（load）", "hi": "लोड (load)",
+                 "es": "Cargas (load)", "fr": "Chargements (load)", "ar": "التحميلات (load)", "pt": "Carregamentos (load)",
+                 "de": "Ladevorgänge (load)", "ja": "ロード回数（load）"},
+    "th_unloads": {"uk": "Вивантажень (unload)", "en": "Unloads (unload)", "zh": "卸载次数（unload）", "hi": "अनलोड (unload)",
+                   "es": "Descargas (unload)", "fr": "Déchargements (unload)", "ar": "التفريغات (unload)", "pt": "Descarregamentos (unload)",
+                   "de": "Entladevorgänge (unload)", "ja": "アンロード回数（unload）"},
+    "th_total": {"uk": "Всього", "en": "Total", "zh": "合计", "hi": "कुल",
+                 "es": "Total", "fr": "Total", "ar": "الإجمالي", "pt": "Total",
+                 "de": "Gesamt", "ja": "合計"},
+    "h_price": {"uk": "Ціна електроенергії", "en": "Electricity price", "zh": "电价", "hi": "बिजली की कीमत",
+                "es": "Precio de la electricidad", "fr": "Prix de l'électricité", "ar": "سعر الكهرباء", "pt": "Preço da eletricidade",
+                "de": "Strompreis", "ja": "電気料金"},
+    "ph_price": {"uk": "напр. 6.50", "en": "e.g. 6.50", "zh": "例如 6.50", "hi": "जैसे 6.50",
+                 "es": "p. ej. 6,50", "fr": "p. ex. 6,50", "ar": "مثال: 6.50", "pt": "p. ex. 6,50",
+                 "de": "z. B. 6,50", "ja": "例: 6.50"},
+    "uah_per_kwh": {"uk": "грн за кВт·год", "en": "UAH per kWh", "zh": "格里夫纳/千瓦时", "hi": "ग्रिवना प्रति kWh",
+                    "es": "UAH por kWh", "fr": "UAH par kWh", "ar": "هريفنيا لكل كيلوواط ساعة", "pt": "UAH por kWh",
+                    "de": "UAH pro kWh", "ja": "1 kWhあたりのUAH"},
+    "price_hint": {"uk": "Використовується для приблизного перерахунку кВт·год у гривні.",
+                   "en": "Used for an approximate conversion of kWh into hryvnias.",
+                   "zh": "用于将千瓦时近似换算为格里夫纳。",
+                   "hi": "kWh को ग्रिवना में लगभग बदलने के लिए उपयोग किया जाता है।",
+                   "es": "Se usa para convertir aproximadamente kWh a grivnas.",
+                   "fr": "Sert à convertir approximativement les kWh en hryvnias.",
+                   "ar": "يُستخدم للتحويل التقريبي للكيلوواط ساعة إلى هريفنيا.",
+                   "pt": "Usado para uma conversão aproximada de kWh em hryvnias.",
+                   "de": "Wird für die ungefähre Umrechnung von kWh in Grywnja verwendet.",
+                   "ja": "kWhをグリブナに概算換算するために使用します。"},
+})
+
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
 
@@ -275,8 +495,7 @@ def _power_sparkline(recs) -> str:
            and isinstance(r.get("gpu_power_w"), (int, float))
            and 0 <= r["gpu_power_w"] < 100000]
     if len(pts) < 2:
-        return ("<p class='mut'>Поки недостатньо даних — снапшот робиться кожні 15 хв "
-                "(і при відкритті цієї сторінки, максимум раз на 5 хв).</p>")
+        return f"<p class='mut'>{_i18n.tr('usage.spark_empty')}</p>"
     W, H, PAD = 720, 150, 10
     t0, t1 = pts[0][0], pts[-1][0]
     span = max(t1 - t0, 1)
@@ -293,10 +512,11 @@ def _power_sparkline(recs) -> str:
     t1_hm = datetime.fromtimestamp(t1).strftime("%d.%m %H:%M")
     avg = sum(p for _, p in pts) / len(pts)
     mx = max(p for _, p in pts)
-    ylab = f"{vmax:.0f} Вт"
+    ylab = _i18n.tr("usage.w_tpl").format(x=f"{vmax:.0f}")
+    avgmax_txt = _i18n.tr("usage.svg_avgmax").format(x=f"{avg:.0f}", y=f"{mx:.0f}")
     return f"""
 <svg viewBox='0 0 {W} {H}' style='width:100%;max-width:{W}px;height:auto;display:block' role='img'
-     aria-label='Потужність GPU за 24 години'>
+     aria-label='{e(_i18n.tr('usage.h_power24'))}'>
   <rect x='0' y='0' width='{W}' height='{H}' rx='10' fill='#12151c'/>
   <line x1='{PAD}' y1='{H - PAD}' x2='{W - PAD}' y2='{H - PAD}' stroke='#262c38'/>
   <line x1='{PAD}' y1='{PAD}' x2='{PAD}' y2='{H - PAD}' stroke='#262c38'/>
@@ -305,17 +525,17 @@ def _power_sparkline(recs) -> str:
             stroke-linejoin='round' stroke-linecap='round'/>
   <circle cx='{last_x:.1f}' cy='{last_y:.1f}' r='3.5' fill='#e3b341'/>
   <text x='{PAD + 4}' y='{PAD + 12}' fill='#8b94a6' font-size='11'>{e(ylab)}</text>
-  <text x='{PAD + 4}' y='{H - PAD - 4}' fill='#8b94a6' font-size='11'>0 Вт</text>
+  <text x='{PAD + 4}' y='{H - PAD - 4}' fill='#8b94a6' font-size='11'>{_i18n.tr('usage.svg_zero')}</text>
   <text x='{PAD + 4}' y='{H - 2}' fill='#8b94a6' font-size='11'>{t0_hm}</text>
   <text x='{W - PAD - 110}' y='{H - 2}' fill='#8b94a6' font-size='11'>{t1_hm}</text>
-  <text x='{W - PAD}' y='{PAD + 12}' fill='#8b94a6' font-size='11' text-anchor='end'>сер {avg:.0f} Вт · макс {mx:.0f} Вт</text>
+  <text x='{W - PAD}' y='{PAD + 12}' fill='#8b94a6' font-size='11' text-anchor='end'>{avgmax_txt}</text>
 </svg>"""
 
 
 def _bar_rows(counts: dict, fmt_val=str):
     """Рядки .bar для топ-моделей та інших лічильників."""
     if not counts:
-        return "<p class='mut'>Даних ще немає.</p>"
+        return f"<p class='mut'>{_i18n.tr('usage.bars_empty')}</p>"
     mx = max(counts.values()) or 1
     rows = ""
     for name, v in sorted(counts.items(), key=lambda kv: -kv[1]):
@@ -347,9 +567,9 @@ def usage_page(req: Request):
 
     q = req.url.query
     if "ok=1" in q:
-        note = "<div class='top-note ok'>Ціну електроенергії збережено.</div>"
+        note = f"<div class='top-note ok'>{_i18n.tr('usage.flash_saved')}</div>"
     elif "err=1" in q:
-        note = "<div class='top-note err'>Некоректне значення ціни — введіть число.</div>"
+        note = f"<div class='top-note err'>{_i18n.tr('usage.flash_err')}</div>"
     else:
         note = ""
 
@@ -358,36 +578,38 @@ def usage_page(req: Request):
     if tok and tok["any"]:
         tok_n = f"{tok['total']['pt'] + tok['total']['et']:,}".replace(",", "\u2009")
         tok_card = (f"<div class='card stat'><div class='v'>{tok_n}</div>"
-                    "<div class='l'>Токенів за 24 год (prompt+eval)</div></div>")
-    avg_w_txt = "—" if avg_w is None else f"{avg_w:.0f} Вт"
+                    f"<div class='l'>{_i18n.tr('usage.card_tokens')}</div></div>")
+    avg_w_txt = "—" if avg_w is None else _i18n.tr("usage.w_tpl").format(x=f"{avg_w:.0f}")
     cards = f"""
 <div class='row'>
 <div class='card stat'><div class='v'>{gw['tot24']}</div>
-<div class='l'>Запитів за 24 год (успішних {gw['ok24']})</div></div>
+<div class='l'>{_i18n.tr('usage.card_reqs').format(x=gw['ok24'])}</div></div>
 {tok_card}
-<div class='card stat'><div class='v'>{kwh24:.2f}</div><div class='l'>кВт·год GPU за 24 год</div></div>
+<div class='card stat'><div class='v'>{kwh24:.2f}</div><div class='l'>{_i18n.tr('usage.card_kwh')}</div></div>
 <div class='card stat'><div class='v'>{avg_w_txt}</div>
-<div class='l'>Середня потужність GPU за 24 год</div></div>
+<div class='l'>{_i18n.tr('usage.card_avg_w')}</div></div>
 </div>"""
 
     # енергія + вартість
     cost24 = kwh24 * price if price > 0 else None
     cost7 = kwh7 * price if price > 0 else None
-    e_rows = (f"<div class='kv'><span>кВт·год за 24 год</span><b>{kwh24:.2f}</b></div>"
-              f"<div class='kv'><span>кВт·год за 7 днів</span><b>{kwh7:.2f}</b></div>")
+    e_rows = (f"<div class='kv'><span>{_i18n.tr('usage.kv_kwh24')}</span><b>{kwh24:.2f}</b></div>"
+              f"<div class='kv'><span>{_i18n.tr('usage.kv_kwh7')}</span><b>{kwh7:.2f}</b></div>")
     if cost24 is not None:
-        e_rows += (f"<div class='kv'><span>≈ вартість за 24 год</span><b>{cost24:.2f} ₴</b></div>"
-                   f"<div class='kv'><span>≈ вартість за 7 днів</span><b>{cost7:.2f} ₴</b></div>")
+        cost24_txt = _i18n.tr("usage.uah_tpl").format(x=f"{cost24:.2f}")
+        cost7_txt = _i18n.tr("usage.uah_tpl").format(x=f"{cost7:.2f}")
+        e_rows += (f"<div class='kv'><span>{_i18n.tr('usage.kv_cost24')}</span><b>{cost24_txt}</b></div>"
+                   f"<div class='kv'><span>{_i18n.tr('usage.kv_cost7')}</span><b>{cost7_txt}</b></div>")
     else:
-        e_rows += ("<div class='kv'><span class='mut'>Вартість</span>"
-                   "<span class='mut'>вкажіть ціну кВт·год у формі нижче</span></div>")
+        e_rows += (f"<div class='kv'><span class='mut'>{_i18n.tr('usage.kv_cost_lbl')}</span>"
+                   f"<span class='mut'>{_i18n.tr('usage.kv_cost_hint')}</span></div>")
     if n_pts24 < 2:
-        e_rows += ("<div class='kv'><span class='mut'>Точність</span>"
-                   "<span class='mut'>поки замало точок — оцінка приблизна</span></div>")
+        e_rows += (f"<div class='kv'><span class='mut'>{_i18n.tr('usage.kv_prec_lbl')}</span>"
+                   f"<span class='mut'>{_i18n.tr('usage.kv_prec_hint')}</span></div>")
 
     # топ моделей за 7 днів (успішні запити)
     top7 = _bar_rows(dict(sorted(gw["per_model_7"].items(), key=lambda kv: -kv[1])[:10]),
-                     lambda v: f"{v} запитів")
+                     lambda v: _i18n.tr("usage.reqs_tpl").format(x=v))
 
     # активність ключів за 24 год
     krows = ""
@@ -397,9 +619,9 @@ def usage_page(req: Request):
         ok_pct = 100 - round(a["err"] / a["n"] * 100) if a["n"] else 0
         krows += (f"<tr><td><b>{e(k)}</b></td><td>{a['n']}</td>"
                   f"<td>{err_cell}</td>"
-                  f"<td class='mut'>{ok_pct}% ок</td></tr>")
+                  f"<td class='mut'>{_i18n.tr('usage.ok_pct_tpl').format(x=ok_pct)}</td></tr>")
     if not krows:
-        krows = "<tr><td colspan='4' class='mut'>За 24 год запитів через API-шлюз не було</td></tr>"
+        krows = f"<tr><td colspan='4' class='mut'>{_i18n.tr('usage.keys_empty')}</td></tr>"
 
     # swap-події за 7 днів
     srows = ""
@@ -407,7 +629,7 @@ def usage_page(req: Request):
         srows += (f"<tr><td><b>{e(m)}</b></td><td>{a['load']}</td><td>{a['unload']}</td>"
                   f"<td>{a['load'] + a['unload']}</td></tr>")
     if not srows:
-        srows = "<tr><td colspan='4' class='mut'>За 7 днів swap-подій не було</td></tr>"
+        srows = f"<tr><td colspan='4' class='mut'>{_i18n.tr('usage.swap_empty')}</td></tr>"
 
     # токени по моделях
     if tok and tok["any"]:
@@ -416,31 +638,33 @@ def usage_page(req: Request):
             trows += (f"<tr><td><b>{e(m)}</b></td>"
                       f"<td>{a['pt24']:,}</td><td>{a['et24']:,}</td>"
                       f"<td class='mut'>{a['pt'] + a['et']:,}</td></tr>".replace(",", "\u2009"))
-        tsec = (f"<h2>Токени</h2><div class='card'><table><tr><th>Модель</th>"
-                f"<th>prompt за 24 год</th><th>eval за 24 год</th><th>Всього за 7 днів</th>"
-                f"</tr>{trows}</table></div>")
+        tsec = (f"<h2>{_i18n.tr('usage.h_tokens')}</h2><div class='card'><table><tr>"
+                f"<th>{_i18n.tr('sys.th_model')}</th>"
+                f"<th>{_i18n.tr('usage.th_prompt24')}</th><th>{_i18n.tr('usage.th_eval24')}</th>"
+                f"<th>{_i18n.tr('usage.th_total7')}</th></tr>{trows}</table></div>")
     else:
-        tsec = ("<h2>Токени</h2><div class='card'><p class='mut'>Облік токенів поки неактивний — "
-                "полів токенів у apigw_log немає. Після підключення record_usage(model, prompt_t, eval_t) "
-                "в app_apigw / app_swap сюди з'явиться статистика (prompt/eval токени по моделях).</p></div>")
+        tsec = (f"<h2>{_i18n.tr('usage.h_tokens')}</h2><div class='card'>"
+                f"<p class='mut'>{_i18n.tr('usage.tok_inactive')}</p></div>")
 
-    body = (head("Використання", "Запити API-шлюзу, токени, енергія GPU — снапшот кожні 15 хв та при відкритті сторінки (раз на 5 хв)")
+    body = (head(_i18n.tr("nav.usage"), _i18n.tr("usage.subtitle"))
             + note + cards
-            + f"<h2>Потужність GPU за 24 години</h2><div class='card'>{_power_sparkline(hist24)}</div>"
-            + f"<h2>Енергія та вартість</h2><div class='card'>{e_rows}</div>"
-            + "<h2>Топ моделей за 7 днів (успішні запити)</h2>" + top7
-            + f"<h2>Активність ключів API-шлюзу за 24 години</h2><div class='card'><table>"
-              f"<tr><th>Префікс ключа</th><th>Запитів</th><th>Помилок</th><th>Успішність</th></tr>{krows}</table></div>"
-            + f"<h2>Swap-події за 7 днів</h2><div class='card'><table>"
-              f"<tr><th>Модель</th><th>Завантажень (load)</th><th>Вивантажень (unload)</th><th>Всього</th></tr>{srows}</table></div>"
+            + f"<h2>{_i18n.tr('usage.h_power24')}</h2><div class='card'>{_power_sparkline(hist24)}</div>"
+            + f"<h2>{_i18n.tr('usage.h_energy')}</h2><div class='card'>{e_rows}</div>"
+            + f"<h2>{_i18n.tr('usage.h_top7')}</h2>" + top7
+            + f"<h2>{_i18n.tr('usage.h_keys24')}</h2><div class='card'><table>"
+              f"<tr><th>{_i18n.tr('usage.th_key_prefix')}</th><th>{_i18n.tr('usage.th_reqs')}</th>"
+              f"<th>{_i18n.tr('usage.th_errors')}</th><th>{_i18n.tr('usage.th_success')}</th></tr>{krows}</table></div>"
+            + f"<h2>{_i18n.tr('usage.h_swap7')}</h2><div class='card'><table>"
+              f"<tr><th>{_i18n.tr('sys.th_model')}</th><th>{_i18n.tr('usage.th_loads')}</th>"
+              f"<th>{_i18n.tr('usage.th_unloads')}</th><th>{_i18n.tr('usage.th_total')}</th></tr>{srows}</table></div>"
             + tsec
-            + "<h2>Ціна електроенергії</h2><div class='card'>"
+            + f"<h2>{_i18n.tr('usage.h_price')}</h2><div class='card'>"
               "<form method='post' action='/usage/price' style='display:flex;gap:8px;align-items:center;flex-wrap:wrap'>"
-              f"<input name='price' style='width:130px' value='{price if price > 0 else ''}' placeholder='{e('напр. 6.50')}'>"
-              "<span class='mut'>грн за кВт·год</span>"
-              "<button>Зберегти</button></form>"
-              "<p class='mut' style='margin-bottom:0'>Використовується для приблизного перерахунку кВт·год у гривні.</p></div>")
-    return page("Використання", body, "/usage")
+              f"<input name='price' style='width:130px' value='{price if price > 0 else ''}' placeholder='{e(_i18n.tr('usage.ph_price'))}'>"
+              f"<span class='mut'>{_i18n.tr('usage.uah_per_kwh')}</span>"
+              f"<button>{_i18n.tr('common.save')}</button></form>"
+              f"<p class='mut' style='margin-bottom:0'>{_i18n.tr('usage.price_hint')}</p></div>")
+    return page(_i18n.tr("nav.usage"), body, "/usage")
 
 
 @router.post("/usage/price")

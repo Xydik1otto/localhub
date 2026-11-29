@@ -17,11 +17,36 @@
 """
 import struct, zlib
 
+import i18n as _i18n
 from fastapi import APIRouter, Request
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                PlainTextResponse, RedirectResponse)
 
 from common import DATA, e, head, page, session_ok, set_ip
+
+# i18n: ключі модуля PWA. uk-значення — дослівні рядки сторінки /pwa
+# (manifest.webmanifest, іконки, service worker і технічні JSON-поля
+#  не перекладаються: це машинні поля, а не інтерфейс панелі).
+_i18n.register("pwa", {
+    "title":           {"uk": "PWA — встановлення", "en": "PWA — install", "zh": "PWA — 安装", "hi": "PWA — इंस्टॉलेशन", "es": "PWA — instalación", "fr": "PWA — installation", "ar": "PWA — التثبيت", "pt": "PWA — instalação", "de": "PWA — Installation", "ja": "PWA — インストール"},
+    "sub":             {"uk": "Встановлення панелі як застосунку на телефон або комп'ютер", "en": "Install the panel as an app on a phone or computer", "zh": "将面板安装为手机或电脑上的应用", "hi": "पैनल को फ़ोन या कंप्यूटर पर ऐप के रूप में इंस्टॉल करें", "es": "Instalar el panel como aplicación en el teléfono o el ordenador", "fr": "Installer le panneau comme application sur téléphone ou ordinateur", "ar": "تثبيت اللوحة كتطبيق على الهاتف أو الحاسوب", "pt": "Instalar o painel como aplicativo no celular ou computador", "de": "Panel als App auf dem Telefon oder Computer installieren", "ja": "パネルをスマホやパソコンにアプリとしてインストール"},
+    "chrome_b":        {"uk": "Android / Chrome, десктоп:", "en": "Android / Chrome, desktop:", "zh": "Android / Chrome，桌面端：", "hi": "Android / Chrome, डेस्कटॉप:", "es": "Android / Chrome, escritorio:", "fr": "Android / Chrome, ordinateur :", "ar": "Android / Chrome، سطح المكتب:", "pt": "Android / Chrome, desktop:", "de": "Android / Chrome, Desktop:", "ja": "Android / Chrome、デスクトップ："},
+    "chrome_hint":     {"uk": "скористайтеся кнопкою нижче або меню браузера -> «Встановити застосунок».", "en": "use the button below or the browser menu -> \u201cInstall app\u201d.", "zh": "使用下面的按钮，或浏览器菜单 -> “安装应用”。", "hi": "नीचे वाले बटन का उपयोग करें या ब्राउज़र मेनू -> “ऐप इंस्टॉल करें”।", "es": "use el botón de abajo o el menú del navegador -> «Instalar aplicación».", "fr": "utilisez le bouton ci-dessous ou le menu du navigateur -> « Installer l'application ».", "ar": "استخدم الزر أدناه أو قائمة المتصفح -> «تثبيت التطبيق».", "pt": "use o botão abaixo ou o menu do navegador -> «Instalar aplicativo».", "de": "nutzen Sie die Schaltfläche unten oder das Browsermenü -> „App installieren“.", "ja": "下のボタンを使うか、ブラウザのメニュー -> 「アプリをインストール」からどうぞ。"},
+    "btn":             {"uk": "Встановити застосунок", "en": "Install app", "zh": "安装应用", "hi": "ऐप इंस्टॉल करें", "es": "Instalar aplicación", "fr": "Installer l'application", "ar": "تثبيت التطبيق", "pt": "Instalar aplicativo", "de": "App installieren", "ja": "アプリをインストール"},
+    "btn_note":        {"uk": "Кнопка з'явиться, коли браузер дозволить встановлення (beforeinstallprompt).", "en": "The button appears when the browser allows installation (beforeinstallprompt).", "zh": "当浏览器允许安装时会出现按钮（beforeinstallprompt）。", "hi": "जब ब्राउज़र इंस्टॉलेशन की अनुमति देगा तब बटन दिखेगा (beforeinstallprompt)।", "es": "El botón aparecerá cuando el navegador permita la instalación (beforeinstallprompt).", "fr": "Le bouton apparaîtra quand le navigateur autorisera l'installation (beforeinstallprompt).", "ar": "سيظهر الزر عندما يسمح المتصفح بالتثبيت (beforeinstallprompt).", "pt": "O botão aparecerá quando o navegador permitir a instalação (beforeinstallprompt).", "de": "Die Schaltfläche erscheint, wenn der Browser die Installation erlaubt (beforeinstallprompt).", "ja": "ブラウザがインストールを許可するとボタンが表示されます（beforeinstallprompt）。"},
+    "ios_b":           {"uk": "iOS / Safari:", "en": "iOS / Safari:", "zh": "iOS / Safari：", "hi": "iOS / Safari:", "es": "iOS / Safari:", "fr": "iOS / Safari :", "ar": "iOS / Safari:", "pt": "iOS / Safari:", "de": "iOS / Safari:", "ja": "iOS / Safari："},
+    "ios_hint":        {"uk": "кнопка «Поділитися» -> «На головний екран» -> «Додати».", "en": "the Share button -> \u201cAdd to Home Screen\u201d -> \u201cAdd\u201d.", "zh": "“分享”按钮 -> “添加到主屏幕” -> “添加”。", "hi": "“शेयर” बटन -> “होम स्क्रीन पर जोड़ें” -> “जोड़ें”।", "es": "botón «Compartir» -> «Añadir a la pantalla de inicio» -> «Añadir».", "fr": "bouton « Partager » -> « Sur l'écran d'accueil » -> « Ajouter ».", "ar": "زر «مشاركة» -> «إضافة إلى الشاشة الرئيسية» -> «إضافة».", "pt": "botão «Compartilhar» -> «Adicionar à tela de início» -> «Adicionar».", "de": "Taste „Teilen“ -> „Zum Home-Bildschirm“ -> „Hinzufügen“.", "ja": "「共有」ボタン -> 「ホーム画面に追加」 -> 「追加」。"},
+    "android_b":       {"uk": "Android / Chrome вручну:", "en": "Android / Chrome manually:", "zh": "Android / Chrome 手动：", "hi": "Android / Chrome मैन्युअल रूप से:", "es": "Android / Chrome manualmente:", "fr": "Android / Chrome manuellement :", "ar": "Android / Chrome يدويًا:", "pt": "Android / Chrome manualmente:", "de": "Android / Chrome manuell:", "ja": "Android / Chrome 手動："},
+    "android_hint":    {"uk": "меню -> «Встановити застосунок» (або «Додати на головний екран»).", "en": "menu -> \u201cInstall app\u201d (or \u201cAdd to Home Screen\u201d).", "zh": "菜单 -> “安装应用”（或“添加到主屏幕”）。", "hi": "मेनू -> “ऐप इंस्टॉल करें” (या “होम स्क्रीन पर जोड़ें”)।", "es": "menú -> «Instalar aplicación» (o «Añadir a la pantalla de inicio»).", "fr": "menu -> « Installer l'application » (ou « Ajouter à l'écran d'accueil »).", "ar": "القائمة -> «تثبيت التطبيق» (أو «إضافة إلى الشاشة الرئيسية»).", "pt": "menu -> «Instalar aplicativo» (ou «Adicionar à tela de início»).", "de": "Menü -> „App installieren“ (oder „Zum Home-Bildschirm hinzufügen“).", "ja": "メニュー -> 「アプリをインストール」（または「ホーム画面に追加」）。"},
+    "https_ok_b":      {"uk": "Працює без HTTPS:", "en": "Works without HTTPS:", "zh": "无需 HTTPS 即可工作：", "hi": "HTTPS के बिना काम करता है:", "es": "Funciona sin HTTPS:", "fr": "Fonctionne sans HTTPS :", "ar": "يعمل بدون HTTPS:", "pt": "Funciona sem HTTPS:", "de": "Funktioniert ohne HTTPS:", "ja": "HTTPS なしで動作："},
+    "https_ok_hint":   {"uk": "іконка, назва, колір теми і standalone-режим — панель відкривається окремим вікном без адресного рядка.", "en": "icon, name, theme color and standalone mode — the panel opens in its own window without the address bar.", "zh": "图标、名称、主题色和独立模式——面板以不带地址栏的独立窗口打开。", "hi": "आइकन, नाम, थीम रंग और स्टैंडअलोन मोड — पैनल एड्रेस बार के बिना अलग विंडो में खुलता है।", "es": "icono, nombre, color del tema y modo standalone — el panel se abre en una ventana propia sin barra de direcciones.", "fr": "icône, nom, couleur du thème et mode standalone — le panneau s'ouvre dans sa propre fenêtre sans barre d'adresse.", "ar": "الأيقونة والاسم ولون السمة ووضع standalone — تُفتح اللوحة في نافذة مستقلة دون شريط العنوان.", "pt": "ícone, nome, cor do tema e modo standalone — o painel abre em janela própria sem barra de endereço.", "de": "Symbol, Name, Theme-Farbe und Standalone-Modus — das Panel öffnet sich in einem eigenen Fenster ohne Adressleiste.", "ja": "アイコン、名前、テーマカラー、スタンドアロンモード — パネルはアドレスバーなしの独立したウィンドウで開きます。"},
+    "https_no_b":      {"uk": "Не працює без HTTPS:", "en": "Doesn't work without HTTPS:", "zh": "无 HTTPS 时不可用：", "hi": "HTTPS के बिना काम नहीं करता:", "es": "No funciona sin HTTPS:", "fr": "Ne fonctionne pas sans HTTPS :", "ar": "لا يعمل بدون HTTPS:", "pt": "Não funciona sem HTTPS:", "de": "Funktioniert nicht ohne HTTPS:", "ja": "HTTPS なしでは動作しない："},
+    "https_no_hint":   {"uk": "офлайн-режим і web push — service worker активується лише в безпечному контексті; реєстрація виконується тільки якщо сторінка відкрита по https, інакше тихо пропускається (без помилок у консолі).", "en": "offline mode and web push — the service worker activates only in a secure context; registration runs only if the page is opened over https, otherwise it is silently skipped (no console errors).", "zh": "离线模式和 web push——service worker 仅在安全上下文中激活；只有页面通过 https 打开时才注册，否则静默跳过（控制台无报错）。", "hi": "ऑफ़लाइन मोड और web push — service worker केवल सुरक्षित संदर्भ में सक्रिय होता है; पंजीकरण केवल तब होता है जब पेज https पर खुले, अन्यथा चुपचाप छोड़ दिया जाता है (कंसोल में कोई त्रुटि नहीं)।", "es": "modo sin conexión y web push — el service worker se activa solo en contexto seguro; el registro se ejecuta únicamente si la página se abre por https, de lo contrario se omite silenciosamente (sin errores en la consola).", "fr": "mode hors ligne et web push — le service worker ne s'active que dans un contexte sécurisé ; l'enregistrement n'a lieu que si la page est ouverte en https, sinon il est ignoré silencieusement (aucune erreur console).", "ar": "وضع عدم الاتصال و web push — يُفعَّل service worker في السياق الآمن فقط؛ يتم التسجيل فقط إذا فُتحت الصفحة عبر https، وإلا يُتجاهل بصمت (بدون أخطاء في وحدة التحكم).", "pt": "modo offline e web push — o service worker é ativado apenas em contexto seguro; o registro ocorre somente se a página for aberta via https, caso contrário é silenciosamente ignorado (sem erros no console).", "de": "Offline-Modus und Web-Push — der Service Worker aktiviert nur in einem sicheren Kontext; die Registrierung läuft nur, wenn die Seite über https geöffnet ist, andernfalls wird sie still übersprungen (ohne Konsolenfehler).", "ja": "オフラインモードと web push — service worker は安全なコンテキストでのみ有効になります。登録はページが https で開かれた場合にのみ実行され、それ以外は静かにスキップされます（コンソールにエラーは出ません）。"},
+    "notify_b":        {"uk": "Сповіщення:", "en": "Notifications:", "zh": "通知：", "hi": "सूचनाएँ:", "es": "Notificaciones:", "fr": "Notifications :", "ar": "الإشعارات:", "pt": "Notificações:", "de": "Benachrichtigungen:", "ja": "通知："},
+    "notify_pre":      {"uk": "приходять через ntfy-канал (розділ ", "en": "arrive via the ntfy channel (section ", "zh": "通过 ntfy 频道发送（章节 ", "hi": "ntfy चैनल से आती हैं (खंड ", "es": "llegan a través del canal ntfy (sección ", "fr": "arrivent via le canal ntfy (section ", "ar": "تصل عبر قناة ntfy (القسم ", "pt": "chegam pelo canal ntfy (seção ", "de": "kommen über den ntfy-Kanal (Abschnitt ", "ja": "ntfy チャネル経由で届きます（セクション "},
+    "notify_post":     {"uk": ") — ntfy шле push на телефон без власного push-сервера.", "en": ") — ntfy sends push to the phone without its own push server.", "zh": "）——ntfy 无需自建推送服务器即可向手机推送。", "hi": ") — ntfy बिना अपने push सर्वर के फ़ोन पर push भेजता है।", "es": ") — ntfy envía push al teléfono sin servidor push propio.", "fr": ") — ntfy envoie un push au téléphone sans serveur push dédié.", "ar": ") — يرسل ntfy إشعارات push إلى الهاتف دون خادم push خاص.", "pt": ") — o ntfy envia push para o celular sem servidor push próprio.", "de": ") — ntfy sendet Push aufs Telefon ohne eigenen Push-Server.", "ja": "）— ntfy は専用の push サーバーなしでスマホへプッシュ通知を送ります。"},
+    "installed":       {"uk": "Застосунок уже встановлено.", "en": "App is already installed.", "zh": "应用已安装。", "hi": "ऐप पहले से इंस्टॉल है।", "es": "La aplicación ya está instalada.", "fr": "L'application est déjà installée.", "ar": "التطبيق مثبّت بالفعل.", "pt": "O aplicativo já está instalado.", "de": "App ist bereits installiert.", "ja": "アプリはすでにインストールされています。"},
+})
 
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
@@ -182,7 +207,7 @@ _INSTALL_JS = """<script>
         || window.navigator.standalone === true;
   }
   if (standalone()) {
-    note.textContent = '\\u2713 Застосунок уже встановлено.';
+    note.textContent = __PWA_INSTALLED__;
     return;
   }
   window.addEventListener('beforeinstallprompt', function (ev) {
@@ -207,25 +232,30 @@ _INSTALL_JS = """<script>
 })();
 </script>"""
 
+def _js_str(s: str) -> str:
+    """Екранування тексту для вставки в рядковий літерал JS (note.textContent)."""
+    return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
 @router.get("/pwa", response_class=HTMLResponse)
 def pwa_page(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
-    body = (head("PWA — встановлення",
-                 "Встановлення панелі як застосунку на телефон або комп'ютер")
-        + """<div class='card'>
-<p><b>Android / Chrome, десктоп:</b> скористайтеся кнопкою нижче або меню браузера -> «Встановити застосунок».</p>
-<p><button id='pwa-install' style='display:none'>Встановити застосунок</button></p>
-<p id='pwa-note' class='mut' style='margin:8px 0 0'>Кнопка з'явиться, коли браузер дозволить встановлення (beforeinstallprompt).</p>
+    lang = _i18n._user_lang()
+    tr = lambda k: _i18n.tr(k, lang)  # noqa: E731 — короткий локальний alias
+    body = (head(e(tr("pwa.title")), e(tr("pwa.sub")))
+        + f"""<div class='card'>
+<p><b>{e(tr('pwa.chrome_b'))}</b> {e(tr('pwa.chrome_hint'))}</p>
+<p><button id='pwa-install' style='display:none'>{e(tr('pwa.btn'))}</button></p>
+<p id='pwa-note' class='mut' style='margin:8px 0 0'>{e(tr('pwa.btn_note'))}</p>
 <hr style='border:none;border-top:1px solid #262c38;margin:14px 0'>
-<p><b>iOS / Safari:</b> кнопка «Поділитися» -> «На головний екран» -> «Додати».</p>
-<p><b>Android / Chrome вручну:</b> меню -> «Встановити застосунок» (або «Додати на головний екран»).</p>
+<p><b>{e(tr('pwa.ios_b'))}</b> {e(tr('pwa.ios_hint'))}</p>
+<p><b>{e(tr('pwa.android_b'))}</b> {e(tr('pwa.android_hint'))}</p>
 </div>
 <div class='card'>
-<p><b>Працює без HTTPS:</b> іконка, назва, колір теми і standalone-режим — панель відкривається окремим вікном без адресного рядка.</p>
-<p><b>Не працює без HTTPS:</b> офлайн-режим і web push — service worker активується лише в безпечному контексті; реєстрація виконується тільки якщо сторінка відкрита по https, інакше тихо пропускається (без помилок у консолі).</p>
-<p class='ok'><b>Сповіщення:</b> приходять через ntfy-канал (розділ <a href='/notify'>Хаб сповіщень</a>) — ntfy шле push на телефон без власного push-сервера.</p>
+<p><b>{e(tr('pwa.https_ok_b'))}</b> {e(tr('pwa.https_ok_hint'))}</p>
+<p><b>{e(tr('pwa.https_no_b'))}</b> {e(tr('pwa.https_no_hint'))}</p>
+<p class='ok'><b>{e(tr('pwa.notify_b'))}</b> {e(tr('pwa.notify_pre'))}<a href='/notify'>{e(tr('nav.notify'))}</a>{e(tr('pwa.notify_post'))}</p>
 </div>"""
-        + _INSTALL_JS)
-    return page("PWA", body, "/pwa")
+        + _INSTALL_JS.replace("__PWA_INSTALLED__", "'\\u2713 ' + " + _js_str(tr("pwa.installed"))))
+    return page(tr("nav.pwa"), body, "/pwa")
