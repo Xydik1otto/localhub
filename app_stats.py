@@ -14,6 +14,7 @@ _i18n.register('stats', {
     "title":       {"uk": "Статистика використання", "en": "Usage statistics", "zh": "使用统计", "hi": "उपयोग आंकड़े", "es": "Estadísticas de uso", "fr": "Statistiques d'utilisation", "ar": "إحصائيات الاستخدام", "pt": "Estatísticas de uso", "de": "Nutzungsstatistik", "ja": "使用統計"},
     "sub":         {"uk": "Завантажені моделі Ollama, GPU-навантаження за 24 години (снапшот кожні 5 хв)", "en": "Loaded Ollama models, GPU load over 24 hours (snapshot every 5 min)", "zh": "已加载的 Ollama 模型，24 小时内的 GPU 负载（每 5 分钟快照）", "hi": "लोड किए गए Ollama मॉडल, 24 घंटों का GPU लोड (हर 5 मिनट स्नैपशॉट)", "es": "Modelos cargados de Ollama, carga de GPU en 24 horas (instantánea cada 5 min)", "fr": "Modèles Ollama chargés, charge GPU sur 24 heures (instantané toutes les 5 min)", "ar": "نماذج Ollama المحمّلة، حمل GPU خلال 24 ساعة (لقطة كل 5 دقائق)", "pt": "Modelos carregados do Ollama, carga de GPU em 24 horas (instantâneo a cada 5 min)", "de": "Geladene Ollama-Modelle, GPU-Last über 24 Stunden (Snapshot alle 5 Min.)", "ja": "ロード済みのOllamaモデル、24時間のGPU負荷（5分ごとにスナップショット）"},
     "reset_ok":    {"uk": "Історію скинуто.", "en": "History reset.", "zh": "历史已重置。", "hi": "इतिहास रीसेट हो गया।", "es": "Historial restablecido.", "fr": "Historique réinitialisé.", "ar": "تمت إعادة تعيين السجل.", "pt": "Histórico redefinido.", "de": "Verlauf zurückgesetzt.", "ja": "履歴をリセットしました。"},
+    "loaded_now":  {"uk": "Завантажені моделі зараз", "en": "Models loaded now", "zh": "当前已加载的模型", "hi": "अभी लोड किए गए मॉडल", "es": "Modelos cargados ahora", "fr": "Modèles chargés actuellement", "ar": "النماذج المحمّلة حاليا", "pt": "Modelos carregados agora", "de": "Aktuell geladene Modelle", "ja": "現在ロード中のモデル"},
     "ollama_na":   {"uk": "Ollama недоступний.", "en": "Ollama unavailable.", "zh": "Ollama 不可用。", "hi": "Ollama अनुपलब्ध।", "es": "Ollama no disponible.", "fr": "Ollama indisponible.", "ar": "Ollama غير متاح.", "pt": "Ollama indisponível.", "de": "Ollama nicht verfügbar.", "ja": "Ollama を利用できません。"},
     "no_loaded":   {"uk": "Немає завантажених моделей.", "en": "No loaded models.", "zh": "没有已加载的模型。", "hi": "कोई लोड किए गए मॉडल नहीं।", "es": "No hay modelos cargados.", "fr": "Aucun modèle chargé.", "ar": "لا توجد نماذج محمّلة.", "pt": "Nenhum modelo carregado.", "de": "Keine geladenen Modelle.", "ja": "ロード済みのモデルはありません。"},
     "model":       {"uk": "Модель", "en": "Model", "zh": "模型", "hi": "मॉडल", "es": "Modelo", "fr": "Modèle", "ar": "النموذج", "pt": "Modelo", "de": "Modell", "ja": "モデル"},
@@ -220,6 +221,7 @@ def stats_page(req: Request):
 
     body = (head(_i18n.tr('stats.title'), _i18n.tr('stats.sub'))
             + note + cards
+            + f"<h2>{_i18n.tr('stats.loaded_now')}</h2>" + cur
             + f"<h2>{_i18n.tr('stats.gpu24h')}</h2><div class='card'>{_sparkline(hist)}</div>"
             + f"<h2>{_i18n.tr('stats.models24')}</h2>"
               f"<div class='card'><table><tr><th>{_i18n.tr('stats.model')}</th><th>{_i18n.tr('stats.time_mem')}</th>"

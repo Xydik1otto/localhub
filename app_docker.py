@@ -16,6 +16,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
+from urllib.parse import quote
 from common import DOCKER_WHITELIST, HOST_IP, audit, e, head, page, run_cmd, session_ok, set_ip
 
 router = APIRouter()
@@ -40,6 +41,8 @@ _i18n.register("docker", {
     "note_started":   {"uk": "Контейнер запущено.", "en": "Container started.", "zh": "容器已启动。", "hi": "कंटेनर शुरू हुआ।", "es": "Contenedor iniciado.", "fr": "Conteneur démarré.", "ar": "تم تشغيل الحاوية.", "pt": "Contêiner iniciado.", "de": "Container gestartet.", "ja": "コンテナを起動しました。"},
     "note_isol_ok":   {"uk": "Правило ізоляції застосовано (до ребуту).", "en": "Isolation rule applied (until reboot).", "zh": "隔离规则已应用（重启前有效）。", "hi": "आइसोलेशन नियम लागू हुआ (रीबूट तक)।", "es": "Regla de aislamiento aplicada (hasta el reinicio).", "fr": "Règle d'isolation appliquée (jusqu'au redémarrage).", "ar": "تم تطبيق قاعدة العزل (حتى إعادة التشغيل).", "pt": "Regra de isolamento aplicada (até a reinicialização).", "de": "Isolationsregel angewendet (bis zum Neustart).", "ja": "分離ルールを適用しました（再起動まで有効）。"},
     "note_isol_err":  {"uk": "Не вдалося застосувати правило (потрібен root: sudo або CAP_NET_ADMIN).", "en": "Could not apply the rule (root required: sudo or CAP_NET_ADMIN).", "zh": "未能应用规则（需要 root：sudo 或 CAP_NET_ADMIN）。", "hi": "नियम लागू नहीं हो सका (root चाहिए: sudo या CAP_NET_ADMIN)।", "es": "No se pudo aplicar la regla (se requiere root: sudo o CAP_NET_ADMIN).", "fr": "Impossible d'appliquer la règle (root requis : sudo ou CAP_NET_ADMIN).", "ar": "تعذر تطبيق القاعدة (يلزم root: sudo أو CAP_NET_ADMIN).", "pt": "Não foi possível aplicar a regra (requer root: sudo ou CAP_NET_ADMIN).", "de": "Regel konnte nicht angewendet werden (root nötig: sudo oder CAP_NET_ADMIN).", "ja": "ルールを適用できませんでした（root が必要：sudo または CAP_NET_ADMIN）。"},
+    "note_act_err":   {"uk": "Операція «{v}» не виконана.", "en": "Operation “{v}” failed.", "zh": "操作“{v}”未执行。", "hi": "ऑपरेशन “{v}” विफल रहा।", "es": "La operación «{v}» falló.", "fr": "L'opération « {v} » a échoué.", "ar": "فشلت العملية «{v}».", "pt": "A operação «{v}» falhou.", "de": "Aktion „{v}“ fehlgeschlagen.", "ja": "操作「{v}」に失敗しました。"},
+    "note_invalid":   {"uk": "Некоректне ім'я контейнера.", "en": "Invalid container name.", "zh": "容器名称无效。", "hi": "अमान्य कंटेनर नाम।", "es": "Nombre de contenedor no válido.", "fr": "Nom de conteneur invalide.", "ar": "اسم الحاوية غير صالح.", "pt": "Nome de contêiner inválido.", "de": "Ungültiger Containername.", "ja": "コンテナ名が無効です。"},
     "isol_title":     {"uk": "Ізоляція панелі від контейнерів", "en": "Panel isolation from containers", "zh": "面板与容器的隔离", "hi": "कंटेनरों से पैनल का आइसोलेशन", "es": "Aislamiento del panel de los contenedores", "fr": "Isolation du panneau vis-à-vis des conteneurs", "ar": "عزل اللوحة عن الحاويات", "pt": "Isolamento do painel dos contêineres", "de": "Isolierung des Panels von Containern", "ja": "パネルとコンテナの分離"},
     "isol_panel":     {"uk": "Панель: {ip}:{port}. Docker-підмережі: ", "en": "Panel: {ip}:{port}. Docker subnets: ", "zh": "面板：{ip}:{port}。Docker 子网：", "hi": "पैनल: {ip}:{port}. Docker सबनेट: ", "es": "Panel: {ip}:{port}. Subredes Docker: ", "fr": "Panneau : {ip}:{port}. Sous-réseaux Docker : ", "ar": "اللوحة: {ip}:{port}. شبكات Docker الفرعية: ", "pt": "Painel: {ip}:{port}. Sub-redes Docker: ", "de": "Panel: {ip}:{port}. Docker-Subnetze: ", "ja": "パネル: {ip}:{port}。Dockerサブネット: "},
     "isol_state":     {"uk": "Стан правила DOCKER-USER:", "en": "DOCKER-USER rule state:", "zh": "DOCKER-USER 规则状态：", "hi": "DOCKER-USER नियम की स्थिति:", "es": "Estado de la regla DOCKER-USER:", "fr": "État de la règle DOCKER-USER :", "ar": "حالة قاعدة DOCKER-USER:", "pt": "Estado da regra DOCKER-USER:", "de": "Status der DOCKER-USER-Regel:", "ja": "DOCKER-USERルールの状態:"},
@@ -116,7 +119,7 @@ def _apply_isol() -> tuple[bool, str]:
 
 
 @router.get("/docker", response_class=HTMLResponse)
-def docker_page(req: Request, note: str = ""):
+def docker_page(req: Request, note: str = "", v: str = "", d: str = ""):
     if not session_ok(req):
         return RedirectResponse("/login", 303)
     set_ip(req)
@@ -190,7 +193,10 @@ def docker_page(req: Request, note: str = ""):
                  "stopped": f"<div class='top-note ok'>{e(_i18n.tr('docker.note_stopped'))}</div>",
                  "started": f"<div class='top-note ok'>{e(_i18n.tr('docker.note_started'))}</div>",
                  "isol_ok": f"<div class='top-note ok'>{e(_i18n.tr('docker.note_isol_ok'))}</div>",
-                 "isol_err": f"<div class='top-note err'>{e(_i18n.tr('docker.note_isol_err'))}</div>"}.get(note, "")
+                 "isol_err": f"<div class='top-note err'>{e(_i18n.tr('docker.note_isol_err'))}</div>",
+                 "act_invalid": f"<div class='top-note err'>{e(_i18n.tr('docker.note_invalid'))}</div>",
+                 "act_err": f"<div class='top-note err'>{e((_i18n.tr('docker.note_act_err') or '').format(v=v))}"
+                            f"<br><span class='mut'>{e(d)}</span></div>"}.get(note, "")
 
     btn_isol = (_i18n.tr('docker.isol_btn_check') if not isol_active
                 else _i18n.tr('docker.isol_btn_add'))
@@ -219,9 +225,13 @@ def _act(req: Request, name: str, verb: str, redirect_note: str):
         return RedirectResponse("/login", 303)
     if not NAME_RE.match(name or ""):
         audit("docker_reject", f"{verb}:{name[:40]}")
-        return RedirectResponse("/docker", 303)
+        return RedirectResponse("/docker?note=act_invalid", 303)
     ok, out = _docker([verb, name], timeout=90)
     audit(f"docker_{verb}", f"{name}: {'ok' if ok else out[:80]}")
+    if not ok:
+        # чесний результат: помилка замість фальшивого success-note
+        return RedirectResponse(
+            f"/docker?note=act_err&v={quote(verb)}&d={quote(out[:120])}", 303)
     return RedirectResponse(f"/docker?note={redirect_note}", 303)
 
 

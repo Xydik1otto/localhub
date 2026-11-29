@@ -10,7 +10,8 @@ from urllib.request import Request as _Req, urlopen as _urlopen
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from common import (DATA, DATASETS_DIR, audit, e, head, page, session_ok, set_ip)
+from common import (DATA, DATASETS_DIR, audit, e, head, page, read_json_compat,
+                                                session_ok, set_ip)
 from app_models import dataset_examples
 
 import i18n as _i18n
@@ -879,7 +880,7 @@ def _safe_stem(name, limit=60):
 
 def load_meta():
     try:
-        return json.loads(META_FILE.read_text(encoding="utf-8"))
+        return json.loads(read_json_compat(META_FILE))
     except Exception:
         return {}
 
@@ -1568,7 +1569,7 @@ def datasets_search(req: Request, q: str = "", preset: str = ""):
         dl = f"{r['downloads']:,}".replace(",", " ")
         gate = "<span class='badge warn'>gated</span>" if r.get("gated") else ""
         tasks = " ".join(f"<span class='badge ok'>{e(t)}</span>" for t in r.get("tasks", []))
-        cards += (f"<div class='card stat' style='min-width:340px'>"
+        cards += (f"<div class='card stat' style='min-width:min(340px,100%)'>"
                   f"<b>{e(r['id'])}</b> {gate}"
                   f"<div class='mut' style='font-size:12px'>{tr('datasets.card_hf_meta').format(dl=dl, likes=r['likes'], date=e(r['modified']))}"
                   + (tr("datasets.card_trend").format(n=r['trend']) if r['trend'] else "")
@@ -1579,7 +1580,7 @@ def datasets_search(req: Request, q: str = "", preset: str = ""):
                   f"<div style='margin-top:8px'><a class='badge ok' href='/datasets/hf?repo={e(r['id'])}'>{e(tr('datasets.review_download'))}</a></div></div>")
     gcards = ""
     for r in gh:
-        gcards += (f"<div class='card stat' style='min-width:340px'><b>{e(r['full'])}</b>"
+        gcards += (f"<div class='card stat' style='min-width:min(340px,100%)'><b>{e(r['full'])}</b>"
                    f"<div class='mut' style='font-size:12px'>{tr('datasets.card_gh_meta').format(stars=r['stars'], lang=e(r['lang']), date=e(r['pushed']))}</div>"
                    f"<p style='font-size:12.5px;margin:6px 0'>{e(r['desc'])}</p>"
                    f"<form method='post' action='/datasets/gh-start'>"

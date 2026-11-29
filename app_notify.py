@@ -776,7 +776,7 @@ def _hooks_html() -> str:
     tmpl = "".join(
         f"<div class='kv'><span><b>{e(_i18n.tr('notify.hook_' + ev))}</b> (<code>{ev}</code>)</span></div>"
         f"<div class='row'><input name='title_{ev}' value='{e(hooks.get(ev, {}).get('title', m['title']))}' style='flex:1;min-width:240px'>"
-        f"<input name='body_{ev}' value='{e(hooks.get(ev, {}).get('body', m['body']))}' style='flex:2;min-width:320px'></div>"
+        f"<input name='body_{ev}' value='{e(hooks.get(ev, {}).get('body', m['body']))}' style='flex:2;min-width:min(320px,100%)'></div>"
         for ev, m in HOOKS_META.items())
     return (f"<h2>{_i18n.tr('notify.h_hooks')} <span class='mut' data-tip='{e(_i18n.tr('notify.tip_hooks'))}'>{e(_i18n.tr('ui.details'))}</span></h2>"
             f"<div class='card'><table><tr><th>{_i18n.tr('notify.th_event')}</th><th>{_i18n.tr('notify.th_threshold')}</th><th>{_i18n.tr('notify.th_debounce')}</th><th></th></tr>{rows}</table>"

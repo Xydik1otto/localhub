@@ -90,6 +90,19 @@ DOCKER_WHITELIST = {"glances", "infra-dockge-1", "infra-cloudbeaver-1", "open-we
 KEY_RE = re.compile(r"^(ssh-(ed25519|rsa)|ecdsa-sha2-\S+|sk-(ssh-ed25519|ssh-rsa)@openssh\.com) [A-Za-z0-9+/=]+( \S.*)?$")
 
 # ---------- auth ----------
+def read_json_compat(path):
+    """Байти -> текст для JSON-файлів користувача: строгий UTF-8; якщо байти
+    не валідний UTF-8 — строгий cp1251 (єдина legacy-гіпотеза: до фікса UTF-8
+    ensure_ascii=False міг писати кирилицю в cp1251 на Windows). Без вгадувань
+    і без замін символів: невідомі cp1251-байти (0x98) і невалідний JSON
+    дають виняток, як і раніше. Отримані дані наступний save пише вже в UTF-8
+    (міграція без втрати даних)."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1251")
+
 def load_auth():
     if not AUTH_FILE.exists():
         pw = "lh-" + secrets.token_urlsafe(9)
@@ -99,7 +112,7 @@ def load_auth():
             "fails": 0, "locked_until": 0, "secret": secrets.token_hex(32)}), encoding='utf-8')
         (DATA / "INITIAL_PASSWORD.txt").write_text(pw + "\n", encoding='utf-8')
         os.chmod(DATA / "INITIAL_PASSWORD.txt", 0o600)
-    return json.loads(AUTH_FILE.read_text(encoding='utf-8'))
+    return json.loads(read_json_compat(AUTH_FILE))
 
 def save_auth(a): AUTH_FILE.write_text(json.dumps(a), encoding='utf-8')
 
@@ -126,7 +139,7 @@ def session_ok(req):
                         "/users/login", "/lang") and not path.startswith("/static"):
             allowed, ok_user = d.get("allowed") or [], False
             try:
-                for u in json.loads((DATA / "users.json").read_text(encoding='utf-8')).get("users", []):
+                for u in json.loads(read_json_compat(DATA / "users.json")).get("users", []):
                     if u.get("name") == d.get("who"):
                         ok_user = bool(u.get("enabled", True))
                         if u.get("allowed") is not None: allowed = u["allowed"]
@@ -209,7 +222,7 @@ DEFAULT_SERVICES = [
 def get_services():
     if not SERVICES_FILE.exists():
         SERVICES_FILE.write_text(json.dumps(DEFAULT_SERVICES, ensure_ascii=False, indent=1), encoding='utf-8')
-    return json.loads(SERVICES_FILE.read_text(encoding='utf-8'))
+    return json.loads(read_json_compat(SERVICES_FILE))
 
 def save_services(lst): SERVICES_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1), encoding='utf-8')
 
@@ -390,7 +403,7 @@ LANGS_UI = lambda lang: "".join(f"<option value='{c}'{' selected' if c == lang e
 def _rel_state() -> dict:
     """Стан останньої перевірки релізів (пише app_release) — без імпорту модуля."""
     try:
-        d = json.loads((DATA / "release_check.json").read_text(encoding='utf-8'))
+        d = json.loads(read_json_compat(DATA / "release_check.json"))
         if isinstance(d, dict):
             return d
     except Exception:

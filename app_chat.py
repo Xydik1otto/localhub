@@ -9,7 +9,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse,
                                StreamingResponse)
 
-from common import DATA, OLLAMA, audit, e, head, ollama_api, page, session_ok, set_ip
+from common import DATA, OLLAMA, audit, e, head, ollama_api, page, read_json_compat, session_ok, set_ip
 
 import i18n as _i18n
 
@@ -281,7 +281,7 @@ def _preset_display_name(p):
 CHAT_CSS = """
 .chatwrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
 .chatside{width:250px;flex-shrink:0}
-.chatmain{flex:1;min-width:280px}
+.chatmain{flex:1;min-width:min(280px,100%)}
 .convrow{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 8px;border-radius:8px}
 .convrow:hover{background:#1b2029}
 .convrow.convon{background:#20304d}
@@ -318,7 +318,7 @@ def _clean_preset(p):
 
 def load_presets():
     try:
-        lst = json.loads(PRESETS_FILE.read_text(encoding="utf-8"))
+        lst = json.loads(read_json_compat(PRESETS_FILE))
         assert isinstance(lst, list)
     except Exception:
         lst = [dict(p) for p in DEFAULT_PRESETS]
@@ -360,7 +360,7 @@ def _clean_msgs(raw):
 
 def load_history():
     try:
-        lst = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+        lst = json.loads(read_json_compat(HISTORY_FILE))
         assert isinstance(lst, list)
     except Exception:
         return []
@@ -693,7 +693,7 @@ async def chat_save(req: Request):
     preset = str(d.get("preset") or "").strip()[:64]
     with _LOCK:
         try:
-            hist = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+            hist = json.loads(read_json_compat(HISTORY_FILE))
             assert isinstance(hist, list)
         except Exception:
             hist = []
@@ -720,7 +720,7 @@ def chat_delete(req: Request, id: str = Form("")):
     cid = id.strip()[:64]
     with _LOCK:
         try:
-            hist = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+            hist = json.loads(read_json_compat(HISTORY_FILE))
             assert isinstance(hist, list)
         except Exception:
             hist = []
