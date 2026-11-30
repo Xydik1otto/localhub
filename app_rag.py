@@ -13,7 +13,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from urllib.parse import quote
 
 import i18n as _i18n
-from common import DATA, audit, e, head, ollama_api, page, session_ok, set_ip
+from common import (DATA, audit, e, head, ollama_api, page, read_json_compat,
+                    session_ok, set_ip)
 
 # ---------- i18n: ключі модуля rag (реєстрація на рівні імпорту) ----------
 # SYS_PROMPT і шаблон запиту до моделі — навмисно НЕ мігрувані (рішення
@@ -347,7 +348,7 @@ def _empty_store():
 
 def load_store():
     try:
-        st = json.loads(STORE_FILE.read_text())
+        st = json.loads(read_json_compat(STORE_FILE))
         if not isinstance(st, dict):
             return _empty_store()
     except Exception:
@@ -375,7 +376,7 @@ def save_store(st):
     if size > MAX_STORE:
         return False, size
     tmp = STORE_FILE.with_suffix(".tmp")
-    tmp.write_text(payload)
+    tmp.write_text(payload, encoding="utf-8")
     tmp.replace(STORE_FILE)
     return True, size
 

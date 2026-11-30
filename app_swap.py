@@ -6,7 +6,7 @@
 DATA/swap_log.jsonl. Опційний OpenAI-сумісний проксі на порті 11436, який
 перед кожним запитом гарантує, що модель у пам'яті.
 """
-import json, re, threading
+import configparser, json, os, re, threading
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -16,8 +16,9 @@ from fastapi import APIRouter, FastAPI, Form, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 
-from common import (DATA, HOST_IP, OLLAMA, audit, e, fmt_size, gpu_info, head,
-                    ollama_api, page, session_ok, set_ip, tcp_up)
+from common import (DATA, HOST_IP, OLLAMA, audit, e, fmt_size, gpu_info_cached,
+                    head, ollama_api, ollama_models_cached, page, read_json_compat,
+                    session_ok, set_ip, tcp_up, tcp_up_cached)
 
 import i18n as _i18n
 
@@ -154,11 +155,19 @@ _i18n.register("swap", {
     "free_vram": {"uk": "Вільна VRAM", "en": "Free VRAM", "zh": "空闲显存", "hi": "खाली VRAM",
                   "es": "VRAM libre", "fr": "VRAM libre", "ar": "VRAM المتاح",
                   "pt": "VRAM livre", "de": "Freier VRAM", "ja": "空き VRAM"},
-    "used_tpl": {"uk": "{u} / {t} використано", "en": "{u} / {t} used",
-                 "zh": "已用 {u} / {t}", "hi": "{u} / {t} उपयोग हुआ",
-                 "es": "{u} / {t} en uso", "fr": "{u} / {t} utilisée",
-                 "ar": "تم استخدام {u} / {t}", "pt": "{u} / {t} em uso",
-                 "de": "{u} / {t} belegt", "ja": "{u} / {t} 使用中"},
+    "vram_usage_tpl": {"uk": "використано {u} · вільно {f} / усього {t}",
+                       "en": "used {u} · free {f} / total {t}",
+                       "zh": "已用 {u} · 空闲 {f} / 总计 {t}",
+                       "hi": "उपयोग {u} · खाली {f} / कुल {t}",
+                       "es": "en uso {u} · libre {f} / total {t}",
+                       "fr": "utilisée {u} · libre {f} / total {t}",
+                       "ar": "المستخدم {u} · المتاح {f} / الإجمالي {t}",
+                       "pt": "em uso {u} · livre {f} / total {t}",
+                       "de": "belegt {u} · frei {f} / gesamt {t}",
+                       "ja": "使用中 {u} · 空き {f} / 合計 {t}"},
+    "vram": {"uk": "VRAM", "en": "VRAM", "zh": "显存", "hi": "VRAM",
+             "es": "VRAM", "fr": "VRAM", "ar": "ذاكرة الرسوميات",
+             "pt": "VRAM", "de": "VRAM", "ja": "VRAM"},
     "mem_count": {"uk": "Моделей у памʼяті", "en": "Models in memory",
                   "zh": "内存中的模型数", "hi": "मेमोरी में मॉडल",
                   "es": "Modelos en memoria", "fr": "Modèles en mémoire",
@@ -522,6 +531,31 @@ _i18n.register("swap", {
                     "es": "Proxy en :11436 — {m}", "fr": "Proxy sur :11436 — {m}",
                     "ar": "الوكيل على :11436 — {m}", "pt": "Proxy em :11436 — {m}",
                     "de": "Proxy auf :11436 — {m}", "ja": "プロキシ :11436 —— {m}"},
+    "px_bind_label": {"uk": "Адреса прослуховування проксі", "en": "Proxy bind address",
+                      "zh": "代理监听地址", "hi": "प्रॉक्सी बाइंड पता",
+                      "es": "Dirección de escucha del proxy", "fr": "Adresse d'écoute du proxy",
+                      "ar": "عنوان استماع الوكيل", "pt": "Endereço de escuta do proxy",
+                      "de": "Bind-Adresse des Proxys", "ja": "プロキシのバインドアドレス"},
+    "px_bind_hint": {"uk": "Лише локальні запити (127.0.0.1). Доступ з LAN: додайте host у секцію [swap] файлу ~/.config/localhub.cfg і перезапустіть панель.",
+                     "en": "Local requests only (127.0.0.1). For LAN access: add host under [swap] in ~/.config/localhub.cfg and restart the panel.",
+                     "zh": "仅本地请求（127.0.0.1）。如需局域网访问：在 ~/.config/localhub.cfg 的 [swap] 段中添加 host 并重启面板。",
+                     "hi": "केवल स्थानीय अनुरोध (127.0.0.1)। LAN एक्सेस के लिए: ~/.config/localhub.cfg के [swap] अनुभाग में host जोड़ें और पैनल पुनरारंभ करें।",
+                     "es": "Solo peticiones locales (127.0.0.1). Para acceso LAN: añada host en la sección [swap] de ~/.config/localhub.cfg y reinicie el panel.",
+                     "fr": "Requêtes locales uniquement (127.0.0.1). Pour un accès LAN : ajoutez host dans la section [swap] de ~/.config/localhub.cfg et redémarrez le panneau.",
+                     "ar": "طلبات محلية فقط (127.0.0.1). للوصول من الشبكة المحلية: أضف host في قسم [swap] داخل ~/.config/localhub.cfg وأعد تشغيل اللوحة.",
+                     "pt": "Apenas pedidos locais (127.0.0.1). Para acesso LAN: adicione host na seção [swap] de ~/.config/localhub.cfg e reinicie o painel.",
+                     "de": "Nur lokale Anfragen (127.0.0.1). Für LAN-Zugriff: host im Abschnitt [swap] von ~/.config/localhub.cfg ergänzen und das Panel neu starten.",
+                     "ja": "ローカルリクエストのみ（127.0.0.1）。LAN から使うには ~/.config/localhub.cfg の [swap] セクションに host を追加し、パネルを再起動してください。"},
+    "px_lan_warn": {"uk": "Увага: проксі слухає на {host} і доступний із LAN без автентифікації — будь-хто в мережі може завантажувати та вивантажувати моделі. Лише для довіреної мережі.",
+                    "en": "Warning: the proxy listens on {host} and is reachable from the LAN without authentication — anyone on the network can load and unload models. For a trusted network only.",
+                    "zh": "警告：代理监听 {host}，局域网内无需认证即可访问——网络中的任何人都可以加载和卸载模型。请仅在可信网络中使用。",
+                    "hi": "चेतावनी: प्रॉक्सी {host} पर सुन रहा है और LAN से बिना प्रमाणीकरण के पहुँचा जा सकता है — नेटवर्क का कोई भी व्यक्ति मॉडल लोड और अनलोड कर सकता है। केवल विश्वसनीय नेटवर्क के लिए।",
+                    "es": "Atención: el proxy escucha en {host} y es accesible desde la LAN sin autenticación; cualquiera en la red puede cargar y descargar modelos. Solo para una red de confianza.",
+                    "fr": "Attention : le proxy écoute sur {host} et est accessible depuis le LAN sans authentification ; n'importe qui sur le réseau peut charger et décharger des modèles. Pour un réseau de confiance uniquement.",
+                    "ar": "تحذير: الوكيل يستمع على {host} ويمكن الوصول إليه من الشبكة المحلية دون مصادقة — أي شخص في الشبكة يمكنه تحميل النماذج وإفراغها. للشبكة الموثوقة فقط.",
+                    "pt": "Atenção: o proxy escuta em {host} e fica acessível pela LAN sem autenticação; qualquer pessoa na rede pode carregar e descarregar modelos. Apenas para uma rede confiável.",
+                    "de": "Achtung: Der Proxy lauscht auf {host} und ist ohne Authentifizierung aus dem LAN erreichbar — jeder im Netzwerk kann Modelle laden und entladen. Nur für ein vertrauenswürdiges Netzwerk.",
+                    "ja": "警告：プロキシは {host} で待ち受けしており、認証なしで LAN からアクセスできます。ネットワーク上の誰でもモデルをロード/アンロードできます。信頼できるネットワーク専用です。"},
 })
 
 
@@ -542,7 +576,7 @@ def load_settings():
     s = dict(DEFAULTS)
     try:
         if SWAP_FILE.exists():
-            s.update(json.loads(SWAP_FILE.read_text()))
+            s.update(json.loads(read_json_compat(SWAP_FILE)))
     except Exception:
         pass
     s["pinned"] = [p for p in s.get("pinned", []) if isinstance(p, str) and p]
@@ -552,7 +586,7 @@ def load_settings():
 
 
 def save_settings(s):
-    SWAP_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=1))
+    SWAP_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def log_event(action, model, reason):
@@ -597,7 +631,8 @@ def size_of_model(name):
 
 
 def free_vram_mb():
-    u, used, total = gpu_info()
+    # кешована проба GPU: сторінка /swap викликає gpu_info двічі (тут і в swap_page)
+    u, used, total = gpu_info_cached()
     if total is None or used is None:
         return None
     return total - used
@@ -691,13 +726,38 @@ def ensure_model_loaded(model):
         if isinstance(res, dict) and res.get("error"):
             log_event("load", model, f"помилка: {res['error']}")
             actions.append(_i18n.tr("swap.ollama_error").format(err=res["error"]))
-            return False, f"{model}: {e(str(res['error']))}", actions
+            return False, f"{model}: {str(res['error'])}", actions
         log_event("load", model, "ensure_model_loaded")
         actions.append(_i18n.tr("swap.act_loaded").format(model=model))
         return True, _i18n.tr("swap.loaded_mem").format(model=model), actions
 
 
 # ---------- OpenAI-сумісний проксі :11436 ----------
+def _proxy_bind_host() -> str:
+    """Bind-адреса OpenAI-проксі. Дефолт — 127.0.0.1: у проксі немає жодної
+    автентифікації (без API-ключа), тож слухати на 0.0.0.0 означало, що будь-який
+    LAN-пристрій може генерувати запити й примусово вантажити/вивантажувати
+    моделі через _take (DoS VRAM). LAN — лише свідомий opt-in: секція [swap],
+    ключ host у машинному конфізі (~/.config/localhub.cfg або $LOCALHUB_CFG),
+    за патерном common._load_cfg."""
+    cfg = configparser.ConfigParser()
+    for cand in (Path(os.environ["LOCALHUB_CFG"]) if os.environ.get("LOCALHUB_CFG") else None,
+                 Path.home() / ".config" / "localhub.cfg"):
+        try:
+            if cand and cand.exists():
+                cfg.read(cand)
+                break
+        except OSError:
+            continue
+    host = cfg.get("swap", "host", fallback="").strip()
+    return host or "127.0.0.1"
+
+
+def _bind_is_lan(host: str) -> bool:
+    """LAN-бінд = все, крім явного локального (0.0.0.0, LAN-IP, ім'я хоста)."""
+    return host not in ("127.0.0.1", "localhost", "::1")
+
+
 def _proxy_iter(req):
     try:
         with _urlopen(req, timeout=1800) as resp:
@@ -782,7 +842,8 @@ def start_proxy():
     except ImportError:
         return False, _i18n.tr("swap.px_no_uvicorn")
     _px_app = build_proxy_app()
-    cfg = uvicorn.Config(_px_app, host="0.0.0.0", port=PROXY_PORT, log_level="warning")
+    host = _proxy_bind_host()
+    cfg = uvicorn.Config(_px_app, host=host, port=PROXY_PORT, log_level="warning")
     server = uvicorn.Server(cfg)
     _proxy_thread = threading.Thread(target=server.run, daemon=True, name="lh-swap-proxy")
     _proxy_thread.start()
@@ -799,9 +860,10 @@ except Exception:
 
 # ---------- сторінка /swap ----------
 def _note(msg, cls="ok"):
+    """Повідомлення в шапці сторінки: msg/err прилітають із query — екрануємо."""
     if not msg:
         return ""
-    return f"<div class='top-note'><span class='{cls}'>{msg}</span></div>"
+    return f"<div class='top-note'><span class='{cls}'>{e(msg)}</span></div>"
 
 
 def _act(action, name, label, cls, tip, extra=""):
@@ -819,7 +881,7 @@ def swap_page(req: Request, msg: str = "", err: str = ""):
     models = loaded_models()
     pinned = s.get("pinned", [])
     free = free_vram_mb()
-    u, used, total = gpu_info()
+    u, used, total = gpu_info_cached()
 
     # --- поточний стан памʼяті ---
     state = "<div class='card'>"
@@ -827,8 +889,10 @@ def swap_page(req: Request, msg: str = "", err: str = ""):
               f"<span class='badge {'ok' if s.get('enabled') else ''}'>"
               f"{_i18n.tr('swap.on') if s.get('enabled') else _i18n.tr('swap.off')}</span></span></div>")
     state += (f"<div class='kv'><span>{_i18n.tr('swap.free_vram')}</span><span>"
-              f"{fmt_size(free * 2**20) if free is not None else '—'}"
-              f"{' · ' + _i18n.tr('swap.used_tpl').format(u=fmt_size(used * 2**20), t=fmt_size(total * 2**20)) if total is not None else ''}</span></div>")
+              f"{fmt_size(free * 2**20) if free is not None else '—'}</span></div>")
+    if used is not None and free is not None and total is not None:
+        state += (f"<div class='kv'><span>{_i18n.tr('swap.vram')}</span><span>"
+                  f"{_i18n.tr('swap.vram_usage_tpl').format(u=fmt_size(used * 2**20), f=fmt_size(free * 2**20), t=fmt_size(total * 2**20))}</span></div>")
     state += (f"<div class='kv'><span>{_i18n.tr('swap.mem_count')}</span><span>{len(models)} / max_loaded {s['max_loaded']}</span></div>")
     state += (f"<div class='kv'><span>{_i18n.tr('swap.reserve')}</span><span>{s['reserve_mb']} {_i18n.tr('swap.mb')}</span></div>")
     if models:
@@ -845,7 +909,7 @@ def swap_page(req: Request, msg: str = "", err: str = ""):
     # --- налаштування ---
     pinned_val = "\n".join(pinned)
     proxy_on = bool(s.get("proxy"))
-    proxy_up = tcp_up(PROXY_PORT, "127.0.0.1")
+    proxy_up = tcp_up_cached(PROXY_PORT, 8, "127.0.0.1")
     proxy_status = (f"<span class='badge ok'>{_i18n.tr('swap.px_on_port').format(port=PROXY_PORT)}</span>" if proxy_up
                     else f"<span class='badge'>{_i18n.tr('swap.px_stopped')}</span>")
     settings_form = f"""
@@ -870,14 +934,22 @@ def swap_page(req: Request, msg: str = "", err: str = ""):
 </form></div>"""
 
     # --- проксі ---
+    bind_host = _proxy_bind_host()
+    bind_lan = _bind_is_lan(bind_host)
+    lan_badge = " <span class='badge warn'>LAN</span>" if bind_lan else ""
+    px_bind_note = (f"<p class='err' style='margin:8px 0 0'>{_i18n.tr('swap.px_lan_warn').format(host=e(bind_host))}</p>"
+                    if bind_lan else
+                    f"<p class='mut' style='font-size:12.5px;margin:8px 0 0'>{_i18n.tr('swap.px_bind_hint')}</p>")
     proxy_card = f"""
 <h2>{_i18n.tr('swap.px_card_title').format(port=PROXY_PORT)}</h2>
 <div class='card'>
 <div class='kv'><span>{_i18n.tr('swap.status')}</span><span>{proxy_status}</span></div>
 <div class='kv'><span>{_i18n.tr('swap.mode')}</span><span>{_i18n.tr('swap.mode_on') if s.get('enabled') else _i18n.tr('swap.mode_off')}</span></div>
+<div class='kv'><span>{_i18n.tr('swap.px_bind_label')}</span><span>{e(bind_host)}{lan_badge}</span></div>
 <form method='post' action='/swap/proxy' style='margin-top:10px'>
 <button class='{"danger" if proxy_up else "gray"}'>{_i18n.tr('swap.px_restart') if proxy_up else _i18n.tr('swap.px_start')}</button>
 </form>
+{px_bind_note}
 <p class='mut' style='font-size:12.5px;margin-bottom:4px'>{_i18n.tr('swap.connect_hint')}</p>
 <pre>{_i18n.tr('swap.base_url')}  http://{HOST_IP}:{PROXY_PORT}/v1
 Open WebUI:   Settings -> Connections -> Ollama API -> http://{HOST_IP}:{PROXY_PORT}
@@ -887,7 +959,7 @@ Continue.dev: apiBase "http://{HOST_IP}:{PROXY_PORT}/v1"</pre>
 
     # --- список моделей ---
     rows = ""
-    for m in (ollama_api("/api/tags") or {}).get("models", []):
+    for m in (ollama_models_cached() or {}).get("models", []):
         name = m.get("name", "?")
         pin = " <span class='badge warn'>pinned</span>" if is_pinned(name, s) else ""
         loaded = (f" <span class='badge ok'>{_i18n.tr('swap.loaded_badge')}</span>" if any(
@@ -916,7 +988,7 @@ Continue.dev: apiBase "http://{HOST_IP}:{PROXY_PORT}/v1"</pre>
 
     # --- симуляція ---
     opts = "".join(f"<option value='{e(m.get('name', ''))}'>{e(m.get('name', ''))}</option>"
-                   for m in (ollama_api("/api/tags") or {}).get("models", []))
+                   for m in (ollama_models_cached() or {}).get("models", []))
     sim_card = f"""
 <h2>{_i18n.tr('swap.sim_h2')}</h2>
 <div class='card'>
@@ -1014,10 +1086,10 @@ async def swap_simulate(req: Request, model: str = Form("")):
     audit("swap_simulate", model)
     ok, m, acts = ensure_model_loaded(model)
     log_event("load" if ok else "unload", model, "simulate: " + (m if ok else m))
-    detail = "<br>".join(e(a) for a in acts) if acts else f"<span class='mut'>{_i18n.tr('swap.no_actions')}</span>"
-    cls = "ok" if ok else "err"
-    note = (f"<b>{_i18n.tr('swap.sim_for').format(model=e(model))}:</b> <span class='{cls}'>{m}</span>"
-            f"<br>{detail}")
+    # note йде через query у _note(), який екранує e() на межі рендеру: сирого
+    # HTML і власного e() тут бути не повинно (подвійне екранування / XSS)
+    detail = "; ".join(acts) if acts else _i18n.tr("swap.no_actions")
+    note = f"{_i18n.tr('swap.sim_for').format(model=model)}: {m} ({detail})"
     return RedirectResponse(f"/swap?{'msg' if ok else 'err'}={quote(note)}", 303)
 
 

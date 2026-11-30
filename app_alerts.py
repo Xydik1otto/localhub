@@ -580,7 +580,7 @@ def alerts_page(req: Request, err: str = "", test: str = ""):
         rows = (f"<tr><td colspan='5' class='mut'>{_i18n.tr('alerts.empty')}"
                 "</td></tr>")
 
-    status = "enabled" if cfg.get("enabled") else "disabled"
+    status = _i18n.tr('alerts.st_on') if cfg.get("enabled") else _i18n.tr('alerts.st_off')
     s = _ssh_data() or {}
     top = sorted((s.get("ips") or {}).items(), key=lambda kv: -kv[1])[:5]
     # SSH/fail2ban-джерела є лише на Linux — на інших ОС показуємо статус недоступності

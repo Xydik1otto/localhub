@@ -9,8 +9,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
-from common import (DATA, HOST_IP, audit, e, fmt_size, head, ollama_api, page, run_cmd,
-                    session_ok, set_ip)
+from common import (DATA, HOST_IP, audit, e, fmt_size, head, ollama_api, page,
+                    read_json_compat, run_cmd, session_ok, set_ip)
 from app_models import MODEL_NAME_RE, POLL_JS, _pull_worker, pull_jobs
 from app_installer import (INSTALLS_DIR, NAME_RE, _do_deploy, _load_index,
                            validate_compose)
@@ -272,11 +272,18 @@ _i18n.register("catalog", {
     "page_next": {"uk": "Наступна", "en": "Next", "zh": "下一页", "hi": "अगला",
                   "es": "Siguiente", "fr": "Suivante", "ar": "التالي", "pt": "Seguinte",
                   "de": "Nächste", "ja": "次へ"},
-    "title_rec": {"uk": "Рекомендовані для 11GB VRAM ({n})", "en": "Recommended for 11GB VRAM ({n})",
-                  "zh": "推荐用于 11GB VRAM（{n}）", "hi": "11GB VRAM के लिए अनुशंसित ({n})",
-                  "es": "Recomendados para 11GB VRAM ({n})", "fr": "Recommandés pour 11GB VRAM ({n})",
-                  "ar": "موصى بها لـ 11GB VRAM ({n})", "pt": "Recomendados para 11GB VRAM ({n})",
-                  "de": "Empfohlen für 11GB VRAM ({n})", "ja": "11GB VRAM 向けのおすすめ（{n}）"},
+    # лічильник у заголовку — span#q-n: клієнтський фільтр #q (filterCards
+    # у CAT_JS) оновлює його за фактично видимими картками
+    "title_rec": {"uk": "Рекомендовані для 11GB VRAM (<span id='q-n'>{n}</span>)",
+                  "en": "Recommended for 11GB VRAM (<span id='q-n'>{n}</span>)",
+                  "zh": "推荐用于 11GB VRAM（<span id='q-n'>{n}</span>）",
+                  "hi": "11GB VRAM के लिए अनुशंसित (<span id='q-n'>{n}</span>)",
+                  "es": "Recomendados para 11GB VRAM (<span id='q-n'>{n}</span>)",
+                  "fr": "Recommandés pour 11GB VRAM (<span id='q-n'>{n}</span>)",
+                  "ar": "موصى بها لـ 11GB VRAM (<span id='q-n'>{n}</span>)",
+                  "pt": "Recomendados para 11GB VRAM (<span id='q-n'>{n}</span>)",
+                  "de": "Empfohlen für 11GB VRAM (<span id='q-n'>{n}</span>)",
+                  "ja": "11GB VRAM 向けのおすすめ（<span id='q-n'>{n}</span>）"},
     "empty_cat": {"uk": "Немає моделей у цій категорії.", "en": "No models in this category.",
                   "zh": "该类别中没有模型。", "hi": "इस श्रेणी में कोई मॉडल नहीं।",
                   "es": "No hay modelos en esta categoría.", "fr": "Aucun modèle dans cette catégorie.",
@@ -336,20 +343,35 @@ _i18n.register("catalog", {
                             "Für Ollama-Namen die Suche und Pull-Schaltflächen verwenden.",
                       "ja": "HF API による確認：名称、ダウンロード数、サイズ付き GGUF ファイル。"
                             "ollama 名には検索と pull ボタンを使用してください。"},
-    "page_title": {"uk": "Каталог моделей", "en": "Model catalog", "zh": "模型目录",
-                   "hi": "मॉडल कैटलॉग", "es": "Catálogo de modelos", "fr": "Catalogue de modèles",
-                   "ar": "كتالوج النماذج", "pt": "Catálogo de modelos", "de": "Modellkatalog",
-                   "ja": "モデルカタログ"},
-    "page_sub": {"uk": "Ollama Library: оберіть модель і завантажте її на сервер",
-                 "en": "Ollama Library: pick a model and download it to the server",
-                 "zh": "Ollama Library：选择模型并下载到服务器",
-                 "hi": "Ollama Library: मॉडल चुनें और सर्वर पर डाउनलोड करें",
-                 "es": "Ollama Library: elija un modelo y descárguelo al servidor",
-                 "fr": "Ollama Library : choisissez un modèle et téléchargez-le sur le serveur",
-                 "ar": "Ollama Library: اختر نموذجًا ونزّله على الخادم",
-                 "pt": "Ollama Library: escolha um modelo e descarregue-o para o servidor",
-                 "de": "Ollama Library: Modell auswählen und auf den Server herunterladen",
-                 "ja": "Ollama Library：モデルを選んでサーバーにダウンロード"},
+    # заголовок/слоган сторінки: вона веде з «Рекомендованих сервісів»,
+    # тож шапка більше не лише про завантаження моделей
+    "head_title": {"uk": "Каталог моделей і сервісів", "en": "Model and service catalog",
+                   "zh": "模型与服务目录", "hi": "मॉडल और सेवा कैटलॉग",
+                   "es": "Catálogo de modelos y servicios", "fr": "Catalogue de modèles et services",
+                   "ar": "كتالوج النماذج والخدمات", "pt": "Catálogo de modelos e serviços",
+                   "de": "Modell- und Dienstekatalog", "ja": "モデル・サービスカタログ"},
+    "head_sub": {"uk": "Рекомендовані self-hosted сервіси та Ollama Library: "
+                       "встановіть сервіс або завантажте модель на сервер",
+                 "en": "Recommended self-hosted services and the Ollama Library: "
+                       "install a service or download a model to the server",
+                 "zh": "推荐的自托管服务与 Ollama Library：安装服务，或将模型下载到服务器",
+                 "hi": "अनुशंसित सेल्फ-होस्टेड सेवाएँ और Ollama Library: सेवा इंस्टॉल करें "
+                       "या मॉडल सर्वर पर डाउनलोड करें",
+                 "es": "Servicios self-hosted recomendados y Ollama Library: instale un "
+                       "servicio o descargue un modelo al servidor",
+                 "fr": "Services self-hosted recommandés et Ollama Library : installez un "
+                       "service ou téléchargez un modèle sur le serveur",
+                 "ar": "خدمات مستضافة ذاتيًا موصى بها ومكتبة Ollama: ثبّت خدمة أو نزّل نموذجًا على الخادم",
+                 "pt": "Serviços self-hosted recomendados e Ollama Library: instale um "
+                       "serviço ou descarregue um modelo para o servidor",
+                 "de": "Empfohlene self-hosted-Dienste und Ollama Library: Dienst installieren "
+                       "oder Modell auf den Server herunterladen",
+                 "ja": "おすすめのセルフホストサービスと Ollama Library：サービスをインストール、"
+                       "またはモデルをサーバーにダウンロード"},
+    "q_reset": {"uk": "Скинути фільтр", "en": "Reset filter", "zh": "重置筛选",
+                "hi": "फ़िल्टर हटाएँ", "es": "Restablecer el filtro", "fr": "Réinitialiser le filtre",
+                "ar": "إعادة تعيين التصفية", "pt": "Repor o filtro", "de": "Filter zurücksetzen",
+                "ja": "フィルターをリセット"},
     "ph_filter": {"uk": "Фільтр списку: назва, опис, параметри…",
                   "en": "Filter the list: name, description, parameters…",
                   "zh": "列表过滤：名称、描述、参数…",
@@ -540,6 +562,27 @@ _i18n.register("catalog", {
     "th_size": {"uk": "Розмір", "en": "Size", "zh": "大小", "hi": "आकार",
                 "es": "Tamaño", "fr": "Taille", "ar": "الحجم", "pt": "Tamanho",
                 "de": "Größe", "ja": "サイズ"},
+    # empty-state каталогу: 0 результатів пошуку/фільтра і порожній список моделей
+    "empty_search": {"uk": "За цим запитом нічого не знайдено. Змініть запит або імпортуйте модель з Hugging Face вище.",
+                     "en": "Nothing found for this query. Change the query or import a model from Hugging Face above.",
+                     "zh": "此查询没有找到任何结果。请修改查询，或从上方的 Hugging Face 导入模型。",
+                     "hi": "इस क्वेरी के लिए कुछ नहीं मिला। क्वेरी बदलें या ऊपर Hugging Face से मॉडल आयात करें।",
+                     "es": "No se encontró nada para esta consulta. Cambie la consulta o importe un modelo de Hugging Face arriba.",
+                     "fr": "Rien trouvé pour cette requête. Modifiez la requête ou importez un modèle depuis Hugging Face ci-dessus.",
+                     "ar": "لم يُعثر على شيء لهذا الاستعلام. غيّر الاستعلام أو استورد نموذجًا من Hugging Face أعلاه.",
+                     "pt": "Nada encontrado para esta consulta. Mude a consulta ou importe um modelo do Hugging Face acima.",
+                     "de": "Für diese Anfrage wurde nichts gefunden. Ändern Sie die Anfrage oder importieren Sie oben ein Modell von Hugging Face.",
+                     "ja": "このクエリでは何も見つかりませんでした。クエリを変更するか、上の Hugging Face からインポートしてください。"},
+    "empty_list": {"uk": "У каталозі поки немає моделей. Скористайтеся пошуком вище або імпортуйте модель з Hugging Face.",
+                   "en": "The catalog has no models yet. Use the search above or import a model from Hugging Face.",
+                   "zh": "目录中暂时没有模型。请使用上方的搜索，或从 Hugging Face 导入模型。",
+                   "hi": "कैटलॉग में अभी कोई मॉडल नहीं है। ऊपर खोज का उपयोग करें या Hugging Face से मॉडल आयात करें।",
+                   "es": "El catálogo aún no tiene modelos. Use la búsqueda de arriba o importe un modelo de Hugging Face.",
+                   "fr": "Le catalogue n'a pas encore de modèles. Utilisez la recherche ci-dessus ou importez un modèle depuis Hugging Face.",
+                   "ar": "لا توجد نماذج في الكتالوج بعد. استخدم البحث أعلاه أو استورد نموذجًا من Hugging Face.",
+                   "pt": "O catálogo ainda não tem modelos. Use a pesquisa acima ou importe um modelo do Hugging Face.",
+                   "de": "Der Katalog enthält noch keine Modelle. Nutzen Sie die Suche oben oder importieren Sie ein Modell von Hugging Face.",
+                   "ja": "カタログにはまだモデルがありません。上の検索を使うか、Hugging Face からモデルをインポートしてください。"},
 })
 
 router = APIRouter()
@@ -736,12 +779,16 @@ def get_catalog() -> list:
     """Каталог: генерується з CATALOG_SEED у data/catalog.json при першому запуску."""
     if not CATALOG_FILE.exists():
         try:
-            CATALOG_FILE.write_text(json.dumps(CATALOG_SEED, ensure_ascii=False, indent=1))
+            CATALOG_FILE.write_text(
+                json.dumps(CATALOG_SEED, ensure_ascii=False, indent=1), encoding="utf-8")
         except OSError:
             return CATALOG_SEED
     try:
-        return json.loads(CATALOG_FILE.read_text())
-    except (OSError, json.JSONDecodeError):
+        # read_json_compat: строгий UTF-8, у разі UnicodeDecodeError — legacy
+        # cp1251 (Windows-записи до фікса кодування); невідомі байти (0x98)
+        # дають виняток і seed нижче, як і невалідний JSON.
+        return json.loads(read_json_compat(CATALOG_FILE))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return CATALOG_SEED
 
 
@@ -1118,12 +1165,12 @@ def get_services_catalog() -> list:
     if not SERVICES_CATALOG_FILE.exists():
         try:
             SERVICES_CATALOG_FILE.write_text(
-                json.dumps(SERVICES_SEED, ensure_ascii=False, indent=1))
+                json.dumps(SERVICES_SEED, ensure_ascii=False, indent=1), encoding="utf-8")
         except OSError:
             return SERVICES_SEED
     try:
-        return json.loads(SERVICES_CATALOG_FILE.read_text())
-    except (OSError, json.JSONDecodeError):
+        return json.loads(read_json_compat(SERVICES_CATALOG_FILE))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return SERVICES_SEED
 
 
@@ -1179,10 +1226,15 @@ def _svc_block(installed_slugs):
     # CSS із фігурними дужками — сирим рядком, поза f-рядком
     pill_css = "<style>.svcpill.on{background:#20304d;color:#fff}</style>"
     svc_intro = _i18n.tr('catalog.svc_intro').format(ip=e(HOST_IP))
+    # компактно: секція згорнута в <details> — 18 карток не з'їдають 2+ екрани
+    # скролу перед пошуком моделей; pills/встановлення всередині не змінюються
     return (pill_css
-            + f"<h2 style='margin-top:16px'>{e(_i18n.tr('catalog.svc_h2'))}</h2>"
-            + "<div class='card'><p class='mut' style='font-size:12px'>" + svc_intro + "</p>"
-            + f"<div id='svcpills'>{pills}</div><div id='svclist'>{items}</div></div>")
+            + "<details style='margin-top:16px'>"
+            + "<summary style='cursor:pointer;font-size:18px;font-weight:bold'>"
+            + f"{e(_i18n.tr('catalog.svc_h2'))} ({counts['all']})</summary>"
+            + "<div class='card' style='margin-top:8px'><p class='mut' style='font-size:12px'>"
+            + svc_intro + "</p>"
+            + f"<div id='svcpills'>{pills}</div><div id='svclist'>{items}</div></div></details>")
 
 
 def _svc_note(q):
@@ -1324,12 +1376,40 @@ def _ollama_search(q):
 
 CAT_JS = """
 document.getElementById('q').addEventListener('input', filterCards);
+var qN0 = null;
 function filterCards(){
   const q = document.getElementById('q').value.toLowerCase().trim();
+  let vis = 0;
   document.querySelectorAll('[data-search]').forEach(el => {
-    el.style.display = (!q || el.getAttribute('data-search').includes(q)) ? '' : 'none';
+    const show = (!q || el.getAttribute('data-search').includes(q));
+    el.style.display = show ? '' : 'none';
+    if (show) vis++;
   });
+  // 0 результатів пошуку: empty-state картка замість голих заголовків секцій
+  const emp = document.getElementById('cat-empty');
+  if (emp) emp.style.display = (q && !vis) ? '' : 'none';
+  // чесний лічильник у заголовку «Рекомендовані ... (N)»: кількість видимих карток
+  const nEl = document.getElementById('q-n');
+  if (nEl) {
+    if (qN0 === null) qN0 = nEl.textContent;
+    nEl.textContent = q ? String(vis) : qN0;
+  }
+  // 0 збігів: лінк скидання фільтра
+  const rst = document.getElementById('q-reset');
+  if (rst) rst.style.display = (q && !vis) ? '' : 'none';
 }
+"""
+
+# Картка jobs майже завжди порожня — ховаємо її, поки pollJobs (POLL_JS із
+# app_models, сам display не керує) не покладе туди прогрес pull-задань.
+JOBS_JS = """
+(function(){
+  var box = document.getElementById('jobs');
+  if (!box || typeof MutationObserver === 'undefined') return;
+  new MutationObserver(function(){
+    box.style.display = box.childElementCount ? '' : 'none';
+  }).observe(box, {childList: true});
+})();
 """
 
 
@@ -1396,7 +1476,9 @@ def catalog(req: Request):
         list_title = _i18n.tr('catalog.title_rec').format(n=len(rec))
         cards = "".join(_card(m, installed, t) for m, t in rec)
     if not cards:
-        cards = f"<p class='mut'>{e(_i18n.tr('catalog.empty_cat'))}</p>"
+        # 0 результатів: empty-state картка з підказкою замість голих заголовків
+        cards = ("<div class='card' style='grid-column:1/-1'>"
+                 f"<p class='mut'>{e(_i18n.tr('catalog.empty_list'))}</p></div>")
 
     show_all_btn = "" if (show_all or cat_filter) else (
         f" <a href='/catalog?all=1'><span class='badge ok' "
@@ -1418,19 +1500,25 @@ def catalog(req: Request):
                 "<p class='mut' style='font-size:12px'>"
                 + e(_i18n.tr('catalog.hf_check_note')) + "</p></div>")
 
-    body = (head(e(_i18n.tr('catalog.page_title')), e(_i18n.tr('catalog.page_sub')))
+    body = (head(e(_i18n.tr('catalog.head_title')), e(_i18n.tr('catalog.head_sub')))
             + err_note
             + _svc_note(q)
             + _svc_block(svc_installed)
-            + f"<div class='card' id='jobs'></div>"
+            + "<div class='card' id='jobs' style='display:none'></div>"
             + search_form
             + hf_block
             + "<div class='card'><div class='row'>"
               f"<input id='q' placeholder='{e(_i18n.tr('catalog.ph_filter'))}' style='flex:1;min-width:220px'>"
               "</div><br>" + pills + "</div>"
-            + f"<h2 style='margin-top:16px'>{list_title}{show_all_btn}</h2>"
+            + f"<h2 style='margin-top:16px'>{list_title}{show_all_btn}"
+              f"<a id='q-reset' href='/catalog' style='display:none;margin-left:10px;font-size:13px'>"
+              f"{e(_i18n.tr('catalog.q_reset'))}</a></h2>"
             + f"<div class='grid' style='margin-top:12px'>{cards}</div>"
-            + f"<script>{POLL_JS}</script><script>{CAT_JS}</script><script>{SERV_JS}</script>")
+            # прихований empty-state: CAT_JS показує його, коли фільтр сховав усі картки
+            + ("<div class='card' id='cat-empty' style='display:none;margin-top:12px'>"
+               f"<p class='mut'>{e(_i18n.tr('catalog.empty_search'))}</p></div>")
+            + f"<script>{POLL_JS}</script><script>{CAT_JS}</script>"
+              f"<script>{JOBS_JS}</script><script>{SERV_JS}</script>")
     return page(_i18n.tr('nav.catalog'), body, "/catalog")
 
 

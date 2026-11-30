@@ -33,6 +33,16 @@ _i18n.register("uptime", {
                   "hi": "सभी को अभी जाँचें", "es": "Comprobar todo ahora",
                   "fr": "Tout vérifier maintenant", "ar": "فحص الكل الآن",
                   "pt": "Verificar tudo agora", "de": "Alle jetzt prüfen", "ja": "すべて今すぐ確認"},
+    "check_started": {"uk": "Перевірку запущено, стан оновиться",
+                      "en": "Check started, the status will refresh",
+                      "zh": "检查已启动，状态即将更新",
+                      "hi": "जाँच शुरू हुई, स्थिति अपडेट होगी",
+                      "es": "Comprobación iniciada, el estado se actualizará",
+                      "fr": "Vérification lancée, l'état va se mettre à jour",
+                      "ar": "بدأ الفحص، وستُحدَّث الحالة",
+                      "pt": "Verificação iniciada, o estado será atualizado",
+                      "de": "Prüfung gestartet, der Status wird aktualisiert",
+                      "ja": "チェック開始、状態はまもなく更新されます"},
     "mons_h2": {"uk": "Монітори ({n})", "en": "Monitors ({n})", "zh": "监控项（{n}）",
                 "hi": "मॉनिटर ({n})", "es": "Monitores ({n})", "fr": "Moniteurs ({n})",
                 "ar": "المراقِبات ({n})", "pt": "Monitores ({n})", "de": "Monitore ({n})",
@@ -287,6 +297,7 @@ DOCKER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,100}$")
 
 _LOCK = threading.Lock()     # монітори-файл + стан алертів
 _HLOCK = threading.Lock()    # history-файл
+_CHECKALL_LOCK = threading.Lock()  # single-flight для force-перевірки з кнопки
 
 # ---------- дані ----------
 
@@ -506,6 +517,25 @@ def check_all(force=False):
     return results
 
 
+def _check_all_bg():
+    """Force-перевірка всіх моніторів у daemon-потоці (single-flight).
+
+    Синхронний виклик у хендлері блокував однопоточний сервер: http-монітор,
+    що цілить саму панель, не отримував відповіді до HTTP_TIMEOUT і ставав
+    хибним down. Перевірка йде у фоні, хендлер одразу редиректить назад.
+    """
+    if not _CHECKALL_LOCK.acquire(blocking=False):
+        return                  # перевірка вже йде, другий запуск не потрібен
+    try:
+        results = check_all(force=True)
+        up = sum(1 for _, ok, _, _ in results if ok)
+        audit("uptime_check_now", f"{up}/{len(results)} up")
+    except Exception:
+        pass
+    finally:
+        _CHECKALL_LOCK.release()
+
+
 def _loop():
     while True:
         try:
@@ -611,7 +641,7 @@ def _spark_ms(recs, W=720, H=120):
   <circle cx='{lx:.1f}' cy='{ly:.1f}' r='3.5' fill='#5b8cff'/>
   <text x='{PAD + 4}' y='{PAD + 12}' fill='#8b94a6' font-size='11'>{mx} ms</text>
   <text x='{PAD + 4}' y='{H2 - PAD - 4}' fill='#8b94a6' font-size='11'>0 ms</text>
-  <text x='{W2 - PAD - 90}' y='{PAD + 12}' fill='#8b94a6' font-size='11'>
+  <text x='{W2 - PAD}' y='{PAD + 12}' text-anchor='end' fill='#8b94a6' font-size='11'>
     {_i18n.tr('uptime.ms_range_tpl').format(t0_s=t0_s, t1_s=t1_s, avg=avg)}</text>
 </svg>"""
 
@@ -633,9 +663,20 @@ def _fmt_dur(sec):
 # ---------- сторінки ----------
 
 # коди flash -> ключі tr (текст береться мовою користувача під час рендера)
-_NOTE_OK = {"checked": "uptime.note_checked", "added": "uptime.note_added",
+_NOTE_OK = {"started": "uptime.check_started", "checked": "uptime.note_checked",
+            "added": "uptime.note_added",
             "toggled": "uptime.note_toggled", "deleted": "uptime.note_deleted"}
 _NOTE_ERR = {"add": "uptime.note_err_add", "notfound": "uptime.note_err_notfound"}
+
+# wrap-правила карток моніторів: без них довгий err-статус при font_scale 1.25
+# і 4 картках у ряд виходить за межі картки (kv-рядки не переносяться, кнопки
+# «пливуть» по висоті). Скоуп id=upgrid — спільний CSS у common.py не чіпаємо.
+_UP_CARD_CSS = ("<style>"
+                "#upgrid .card{display:flex;flex-direction:column;min-width:0}"
+                "#upgrid .kv{flex-wrap:wrap}"
+                "#upgrid .kv span:last-child{min-width:0;overflow-wrap:anywhere;text-align:end}"
+                "#upgrid .upbtns{margin-top:auto;padding-top:8px}"
+                "</style>")
 
 
 def _note(ok="", err=""):
@@ -681,7 +722,7 @@ def uptime_page(req: Request, ok: str = "", err: str = ""):
         # текст підтвердження формуємо окремо: e() один раз навколо всього (імені теж)
         cfd = e(_i18n.tr("uptime.confirm_delete").format(name=m['name']))
         cards += f"""
-<div class='card'>
+<div class='card' style='display:flex;flex-direction:column;min-width:0'>
   <div style='display:flex;justify-content:space-between;align-items:center;gap:8px'>
     <b><span class='dot {dot}'></span>{e(m['name'])}</b>
     <span class='badge'>{e(m['type'])}{en}</span>
@@ -861,7 +902,8 @@ async def uptime_check_now(req: Request):
     if not session_ok(req):
         return RedirectResponse("/login", 303)
     set_ip(req)
-    results = check_all(force=True)
-    up = sum(1 for _, ok, _, _ in results if ok)
-    audit("uptime_check_now", f"{up}/{len(results)} up")
-    return RedirectResponse(f"/uptime?ok=checked:{up}/{len(results)}", 303)
+    # перевірка йде у фоні: синхронний виклик блокував однопоточний сервер,
+    # self-запит монітора на панель чекав HTTP_TIMEOUT і давав хибний down
+    threading.Thread(target=_check_all_bg, daemon=True,
+                     name="uptime-check-now").start()
+    return RedirectResponse("/uptime?ok=started", 303)

@@ -15,7 +15,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
-from common import DATA, audit, e, head, page, session_ok, set_ip
+from common import (DATA, audit, e, head, page, read_json_compat, session_ok,
+                    set_ip)
 
 # ---------- i18n: ключі модуля notify (реєстрація на рівні імпорту) ----------
 _i18n.register("notify", {
@@ -95,8 +96,8 @@ _lock = threading.Lock()
 # ---------- зберігання ----------
 def load_channels() -> dict:
     try:
-        d = json.loads(CHANNELS_FILE.read_text())
-    except (OSError, json.JSONDecodeError):
+        d = json.loads(read_json_compat(CHANNELS_FILE))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         d = {}
     chans = d.get("channels")
     if not isinstance(chans, list):
@@ -120,7 +121,7 @@ def load_channels() -> dict:
 
 def save_channels(d: dict):
     with _lock:
-        CHANNELS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+        CHANNELS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _now() -> str:
@@ -401,22 +402,22 @@ def notify_page(req: Request, test: str = ""):
 <div class='card'>
 <form method='post' action='/notify/add'>
 <div class='row'>
-<select name='type' id='nt-type' onchange='ntShow(this.value)' style='min-width:170px'>
+<select name='type' id='nt-type' onchange='ntShow(this.value)' style='min-width:min(170px,100%)'>
 <option value='webhook'>Webhook</option>
 <option value='discord'>Discord</option>
 <option value='ntfy'>ntfy</option>
 <option value='gotify'>Gotify</option>
 <option value='email_smtp'>Email (SMTP)</option>
 </select>
-<input name='name' placeholder='{e(_i18n.tr('notify.ph_name'))}' style='flex:1;min-width:180px'>
+<input name='name' placeholder='{e(_i18n.tr('notify.ph_name'))}' style='flex:1;min-width:min(180px,100%)'>
 </div>
 <div id='f-url' style='margin-top:8px'><input name='url' placeholder='URL (webhook / ntfy.sh/topic / gotify-URL)' style='width:100%'
  data-tip='{e(_i18n.tr('notify.tip_url'))}'></div>
 <div id='f-token' style='margin-top:8px;display:none'><input name='token' placeholder='{e(_i18n.tr('notify.ph_token'))}' style='width:100%'></div>
 <div id='f-email_to' style='margin-top:8px;display:none'><input name='email_to' placeholder='{e(_i18n.tr('notify.ph_email_to'))}' style='width:100%'></div>
 <div id='f-smtp_host' style='margin-top:8px;display:none'><div class='row'>
-<input name='smtp_host' placeholder='{e(_i18n.tr('notify.ph_smtp_host'))}' style='flex:2;min-width:200px'>
-<input name='smtp_port' placeholder='{e(_i18n.tr('notify.ph_smtp_port'))}' style='flex:1;min-width:90px' value='587'>
+<input name='smtp_host' placeholder='{e(_i18n.tr('notify.ph_smtp_host'))}' style='flex:2;min-width:min(200px,100%)'>
+<input name='smtp_port' placeholder='{e(_i18n.tr('notify.ph_smtp_port'))}' style='flex:1;min-width:min(90px,100%)' value='587'>
 </div></div>
 <div id='f-smtp_user' style='margin-top:8px;display:none'><input name='smtp_user' placeholder='{e(_i18n.tr('notify.ph_smtp_user'))}' style='width:100%'></div>
 <div id='f-smtp_pass' style='margin-top:8px;display:none'><input name='smtp_pass' type='password' placeholder='{e(_i18n.tr('notify.ph_smtp_pass'))}' style='width:100%'></div>
@@ -443,7 +444,7 @@ ntShow(document.getElementById('nt-type').value);
 <h2>{_i18n.tr('notify.h_wizard')}</h2>
 <div class='card'><form method='post' action='/notify/wizard'>
 <div class='row'>
-<input name='server' value='https://ntfy.sh' maxlength='120' style='flex:1;min-width:200px' data-tip='{e(_i18n.tr('notify.tip_wizard_server'))}'>
+<input name='server' value='https://ntfy.sh' maxlength='120' style='flex:1;min-width:min(200px,100%)' data-tip='{e(_i18n.tr('notify.tip_wizard_server'))}'>
 <button>{_i18n.tr('notify.btn_wizard')}</button>
 </div>
 <p class='mut' style='margin:8px 0 0'>{e(_i18n.tr('notify.wizard_note'))}</p>
@@ -622,13 +623,13 @@ HOOKS_META = {
 
 def _load_hooks() -> dict:
     try:
-        return json.loads(HOOKS_FILE.read_text())
+        return json.loads(read_json_compat(HOOKS_FILE))
     except (OSError, ValueError):
         return {}
 
 
 def _save_hooks(d: dict):
-    HOOKS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+    HOOKS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def fire_event(event: str, **vars) -> int:
@@ -659,13 +660,13 @@ def fire_event(event: str, **vars) -> int:
 
 def _load_state_js() -> dict:
     try:
-        return json.loads(HOOK_STATE.read_text())
+        return json.loads(read_json_compat(HOOK_STATE))
     except (OSError, ValueError):
         return {}
 
 
 def _save_state_js(st: dict):
-    HOOK_STATE.write_text(json.dumps(st))
+    HOOK_STATE.write_text(json.dumps(st), encoding="utf-8")
 
 
 def _running_set() -> set:
@@ -775,7 +776,7 @@ def _hooks_html() -> str:
                  f"<button class='gray'>{_i18n.tr('ui.disable') if en else _i18n.tr('ui.enable')}</button></form></td></tr>")
     tmpl = "".join(
         f"<div class='kv'><span><b>{e(_i18n.tr('notify.hook_' + ev))}</b> (<code>{ev}</code>)</span></div>"
-        f"<div class='row'><input name='title_{ev}' value='{e(hooks.get(ev, {}).get('title', m['title']))}' style='flex:1;min-width:240px'>"
+        f"<div class='row'><input name='title_{ev}' value='{e(hooks.get(ev, {}).get('title', m['title']))}' style='flex:1;min-width:min(240px,100%)'>"
         f"<input name='body_{ev}' value='{e(hooks.get(ev, {}).get('body', m['body']))}' style='flex:2;min-width:min(320px,100%)'></div>"
         for ev, m in HOOKS_META.items())
     return (f"<h2>{_i18n.tr('notify.h_hooks')} <span class='mut' data-tip='{e(_i18n.tr('notify.tip_hooks'))}'>{e(_i18n.tr('ui.details'))}</span></h2>"

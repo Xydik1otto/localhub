@@ -164,8 +164,6 @@ FONT_STACKS = {
 
 _HEX_RE = re.compile(r"^#[0-9a-f]{6}$")
 _SCALE_MIN, _SCALE_MAX = 0.85, 1.25
-# висота статус-бара .sbar: 12px * line-height 1.6 + 2×5px padding + 1px рамка
-_SBAR_H = 31
 # стандартна палітра з common.CSS — для показу в color-інпутах, коли значення порожнє
 _THEME_DEFAULTS = {"accent": "#7f9cc4", "bg": "#15181c", "side": "#191d22"}
 
@@ -250,33 +248,6 @@ def _look_css(d):
         # масштаб через html: у common база html{font-size:15px}, усі текстові
         # розміри в rem, тож 1rem = 15px * s масштабує весь інтерфейс одразу
         parts.append(f"html{{font-size:calc(15px * {s:g})}}")
-    if d["side_pos"] == "right" or d["sbar_pos"] == "top":
-        rules = []
-        if d["side_pos"] == "right":
-            # сайдбар — перший елемент body, тому row-reverse ставить його праворуч;
-            # змінюємо межу та «ручку» перетягування (вона має стати на внутрішній край).
-            # Логічні властивості (inset-inline-*) самі перевертаються в RTL, а офсет
-            # статус-бара рахується від тієї ж змінної --side-w, що й ширина сайдбара
-            rules += [
-                "body{flex-direction:row-reverse}",
-                ".side{border-inline-end:none;border-inline-start:1px solid var(--bord)}",
-                ".sidegrip{inset-inline-end:auto;inset-inline-start:0}",
-                ".sbar{inset-inline-start:0;inset-inline-end:calc(var(--side-w,192px) + 1px)}",
-                ".toast{inset-inline-start:18px;inset-inline-end:auto}",  # не під сайдбаром
-            ]
-        if d["sbar_pos"] == "top":
-            # статус-бар стає верхньою смугою: сайдбар і контент зсуваємо вниз,
-            # інакше fixed-смуга перекриє перші ~31px
-            rules += [
-                ".sbar{top:0;bottom:auto;border-top:none;border-bottom:1px solid var(--bord)}",
-                ".sbar .acc-bar{bottom:auto;top:0}",
-                f".side{{top:{_SBAR_H}px;height:calc(100vh - {_SBAR_H}px)}}",
-                f"main{{padding-top:{22 + _SBAR_H}px}}",   # 22px стандартний + висота смуги
-                ".toast{bottom:18px}",
-            ]
-        # тільки десктоп: на мобілці (<=820px) сайдбар прихований, body — колонка,
-        # і звичайний row-reverse там зламав би вертикальний layout
-        parts.append("@media(min-width:821px){" + "".join(rules) + "}")
     return "".join(parts)
 
 
@@ -296,79 +267,40 @@ def inject_look(html):
     if pos < 0:
         return html               # немає head — нічого не прошиваємо
     tag = f"<style id='lh-look'>{_look_css(d)}</style>"
-    return html[:pos] + tag + html[pos:]
+    html = html[:pos] + tag + html[pos:]
+    return html.replace("<body", f"<body data-side='{d['side_pos']}' data-sbar='{d['sbar_pos']}'", 1)
 
 
 # ---------- сторінка /look ----------
 # JS живого превʼю — звичайний рядок (без f-рядка: у JS багато фігурних дужок).
 # Значень із сервера йому не треба — усе читає з контролів форми.
-# Інлайн-стилі перебивають і базовий CSS, і lh-look, тому превʼю завжди точне.
+# Кольори/шрифти перевизначаються inline, розкладка — спільними data-атрибутами.
 _PREVIEW_JS = """
-<script>
-(function(){
- // стеки шрифтів — синхронно з FONT_STACKS на сервері
- var FONTS = {
-   inter: "Inter,'Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif",
-   system: "system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif",
-   mono: "'JetBrains Mono','Cascadia Code',Consolas,'Courier New',monospace"
- };
- var de = document.documentElement, body = document.body;
- var side = document.getElementById('side');
- var grip = side ? side.querySelector('.sidegrip') : null;
- var sbar = document.querySelector('.sbar');
- var main = document.querySelector('main');
- // превʼю розкладки має сенс лише на десктопі: на мобілці сайдбар прихований
- function desk(){ return window.matchMedia && window.matchMedia('(min-width:821px)').matches; }
- function val(id){ var el = document.getElementById(id); return el ? el.value : ''; }
- function apply(){
-   var st = de.style;
-   // кольори (color-інпут завжди має значення, тому просто ставимо)
-   st.setProperty('--acc', val('l-accent'));
-   st.setProperty('--bg', val('l-bg'));
-   st.setProperty('--side', val('l-side'));
-   // шрифт: порожній вибір = прибрати інлайн, лишити базовий/збережений стиль
-   var f = val('l-font');
-   if (f && FONTS[f]) body.style.fontFamily = FONTS[f]; else body.style.fontFamily = '';
-   // масштаб: на html — у common база 15px, текстові розміри в rem
-   var s = parseFloat(val('l-scale')) || 1;
-   var v = document.getElementById('l-scale-v');
-   if (v) v.textContent = s.toFixed(2);
-   st.fontSize = 'calc(15px * ' + s + ')';
-   // розкладка
-   var right = (document.querySelector('input[name=side_pos]:checked') || {}).value === 'right';
-   var stop = (document.querySelector('input[name=sbar_pos]:checked') || {}).value === 'top';
-   if (desk()) {
-     body.style.flexDirection = right ? 'row-reverse' : 'row';
-     if (side) {
-       side.style.borderRight = right ? 'none' : '';
-       side.style.borderLeft = right ? '1px solid var(--bord)' : '';
-       side.style.top = stop ? '31px' : '';
-       side.style.height = stop ? 'calc(100vh - 31px)' : '';
-     }
-     if (grip) {
-       grip.style.insetInlineEnd = right ? 'auto' : '';
-       grip.style.insetInlineStart = right ? '-3px' : '';
-     }
-     if (sbar) {
-       sbar.style.insetInlineStart = right ? '0' : '';
-       sbar.style.insetInlineEnd = right ? 'calc(var(--side-w,192px) + 1px)' : '';
-       sbar.style.top = stop ? '0' : '';
-       sbar.style.bottom = stop ? 'auto' : '';
-       sbar.style.borderTop = stop ? 'none' : '';
-       sbar.style.borderBottom = stop ? '1px solid var(--bord)' : '';
-     }
-     if (main) main.style.paddingTop = stop ? '53px' : '';
-   }
+<script>(function(){
+ function init(){
+  var form=document.getElementById('lookform');if(!form)return;
+  var FONTS={
+   inter:"Inter,'Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif",
+   system:"system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif",
+   mono:"'JetBrains Mono','Cascadia Code',Consolas,'Courier New',monospace"
+  };
+  var de=document.documentElement,body=document.body;
+  function val(id){return document.getElementById(id).value}
+  function apply(){
+   de.style.setProperty('--acc',val('l-accent'));
+   de.style.setProperty('--bg',val('l-bg'));
+   de.style.setProperty('--side',val('l-side'));
+   body.style.fontFamily=FONTS[val('l-font')]||FONTS.inter;
+   var scale=Number(val('l-scale'))||1;
+   de.style.fontSize=(15*scale)+'px';document.getElementById('l-scale-v').textContent=scale.toFixed(2);
+   body.dataset.side=form.querySelector('input[name=side_pos]:checked').value;
+   body.dataset.sbar=form.querySelector('input[name=sbar_pos]:checked').value;
+  }
+  form.addEventListener('input',apply);form.addEventListener('change',apply);
+  window.addEventListener('pageshow',apply);apply();
  }
- // input покриває color/range, change — select і radio
- ['input', 'change'].forEach(function(ev){
-   document.querySelectorAll('#lookform input, #lookform select').forEach(function(el){
-     el.addEventListener(ev, apply);
-   });
- });
- apply(); // початковий стан одразу зі збережених значень
-})();
-</script>"""
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();</script>"""
 
 
 def _ck(d, key, val):

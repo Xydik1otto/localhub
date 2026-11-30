@@ -175,10 +175,9 @@ _EXACT_ALLOW |= {("app_console.py", t) for t in _CONSOLE_CMDS}
 # мова uk свідомо) — не UI панелі.
 _BUGS_GH = ("Лог-контекст:\n", "Версія панелі: ", "Платформа: ")
 _EXACT_ALLOW |= {("app_bugs.py", t) for t in _BUGS_GH}
-# app_pwa.py: print-лог генерації іконок (вивід логів не мігрується) та
-# description у manifest.webmanifest (статичний артефакт даних, не сторінка).
-_PWA_RESIDUAL = ("app_pwa: не вдалося згенерувати іконки:",
-                 "Домашня панель керування сервером (LAN)")
+# app_pwa.py: print-лог генерації іконок (вивід логів не мігрується);
+# description у manifest тепер локалізований ключем pwa.mf_desc (таблиця pwa).
+_PWA_RESIDUAL = ("app_pwa: не вдалося згенерувати іконки:",)
 _EXACT_ALLOW |= {("app_pwa.py", t) for t in _PWA_RESIDUAL}
 # app_creds.py: деталі помилки в аудит (audit не мігрується) і значення поля
 # note у passwords.json (канонічне uk-значення даних).

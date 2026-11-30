@@ -2,6 +2,8 @@
 """Тести app_release: версії, вікно автооновлення, зайнятість, state/auto-роути."""
 import sys
 import types
+import io
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,42 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app_release as R
+
+
+def test_apply_release_copies_offline_assets_and_preserves_data(tmp_path, monkeypatch):
+    archive = io.BytesIO()
+    files = {
+        "main.py": b"# updated code",
+        "data_paths.py": b"# shared paths",
+        "vendor/qrcode.min.js": b"offline QR",
+        "vendor/qrcodejs-LICENSE.txt": b"MIT notice",
+        "vendor/README.md": b"provenance",
+        "fonts/inter.woff2": b"font",
+        "fonts/OFL.txt": b"font license",
+        "requirements.txt": b"fastapi",
+        "data/auth.json": b"do not install",
+        "data/evil.py": b"do not install",
+    }
+    with tarfile.open(fileobj=archive, mode="w:gz") as tf:
+        for name, content in files.items():
+            info = tarfile.TarInfo("localhub-v1/" + name)
+            info.size = len(content)
+            tf.addfile(info, io.BytesIO(content))
+    archive.seek(0)
+    target = tmp_path / "app"
+    (target / "data").mkdir(parents=True)
+    (target / "data/auth.json").write_bytes(b"existing credentials")
+    monkeypatch.setattr(R, "APP_DIR", target)
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(R, "_urlopen", lambda *a, **kw: archive)
+    count, error = R._apply_tag("owner/repo", "v1")
+    assert not error and count == 8
+    for name, content in files.items():
+        if not name.startswith("data/"):
+            assert (target / name).read_bytes() == content
+    assert (target / "data/auth.json").read_bytes() == b"existing credentials"
+    assert not (target / "data/evil.py").exists()
+    assert not list(tmp_path.glob("lh_release_*"))
 
 
 @pytest.fixture
@@ -62,18 +100,22 @@ def test_in_window(monkeypatch):
 
 
 # ---------- зайнятість ----------
+def _net_down(req, timeout=None):
+    raise OSError("мережа недоступна")
+
+
 def test_busy_empty(monkeypatch):
-    monkeypatch.setattr(R, "ollama_api", "http://127.0.0.1:1")   # порт закритий
+    monkeypatch.setattr(R, "_urlopen", _net_down)   # мережа недоступна
     assert R._busy() is False
 
 
 def test_busy_running_job(monkeypatch):
-    monkeypatch.setattr(R, "ollama_api", "http://127.0.0.1:1")
     fake = types.ModuleType("app_models")
     setattr(fake, "pull_jobs", {"j1": {"status": "running"}})
     monkeypatch.setitem(sys.modules, "app_models", fake)
     assert R._busy() is True
     setattr(fake, "pull_jobs", {"j1": {"status": "done"}})
+    monkeypatch.setattr(R, "_urlopen", _net_down)
     assert R._busy() is False
 
 

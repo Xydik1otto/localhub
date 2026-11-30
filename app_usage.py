@@ -13,7 +13,8 @@ from datetime import datetime
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from common import DATA, audit, e, gpu_info, head, ollama_api, page, run_cmd, session_ok, set_ip
+from common import (DATA, audit, e, gpu_info, head, ollama_api, page,
+                    read_json_compat, run_cmd, session_ok, set_ip)
 
 import i18n as _i18n
 
@@ -274,7 +275,7 @@ def _append(rec: dict):
 def _read_jsonl(path):
     try:
         out = []
-        for line in path.read_text().splitlines():
+        for line in read_json_compat(path).splitlines():
             try:
                 d = json.loads(line)
                 if isinstance(d, dict):
@@ -474,7 +475,7 @@ def _energy(hist, now, window):
 
 def _load_price():
     try:
-        s = json.loads(SETTINGS_FILE.read_text())
+        s = json.loads(read_json_compat(SETTINGS_FILE))
         return float(s.get("price_uah") or 0)
     except Exception:
         return 0.0
@@ -482,7 +483,7 @@ def _load_price():
 
 def _save_price(price: float):
     try:
-        SETTINGS_FILE.write_text(json.dumps({"price_uah": price}))
+        SETTINGS_FILE.write_text(json.dumps({"price_uah": price}), encoding="utf-8")
         return True
     except OSError:
         return False

@@ -313,16 +313,16 @@ _i18n.register("models", {
                        "pt": "Template: chatml para qwen, llama3 para llama — ou deixe vazio (o Ollama tentará tirar o template dos metadados GGUF)",
                        "de": "Template: chatml für qwen, llama3 für llama — oder leer lassen (Ollama versucht, das Template aus den GGUF-Metadaten zu übernehmen)",
                        "ja": "Template：qwen には chatml、llama には llama3 — または空欄（Ollama は GGUF メタデータからテンプレートを取得しようとします）"},
-    "ph_system_gguf": {"uk": "System prompt (необовʼязково), напр.: Ти — стислий помічник, відповідай українською.",
+    "ph_system_gguf": {"uk": "Системна інструкція (необовʼязково), напр.: Ти — стислий помічник, відповідай українською.",
                        "en": "System prompt (optional), e.g.: You are a concise assistant, answer in Ukrainian.",
-                       "zh": "System prompt（可选），例如：你是一个简洁的助手，请用乌克兰语回答。",
-                       "hi": "System prompt (वैकल्पिक), जैसे: आप एक संक्षिप्त सहायक हैं, यूक्रेनियन में उत्तर दें।",
-                       "es": "System prompt (opcional), p. ej.: Eres un asistente conciso, responde en ucraniano.",
-                       "fr": "System prompt (facultatif), p. ex. : Tu es un assistant concis, réponds en ukrainien.",
-                       "ar": "System prompt (اختياري)، مثل: أنت مساعد مختصر، أجب بالأوكرانية.",
-                       "pt": "System prompt (opcional), ex.: És um assistente conciso, responde em ucraniano.",
-                       "de": "System prompt (optional), z. B.: Du bist ein prägnanter Assistent, antworte auf Ukrainisch.",
-                       "ja": "System prompt（任意）、例：あなたは簡潔なアシスタントです。ウクライナ語で答えてください。"},
+                       "zh": "系统指令（可选），例如：你是一个简洁的助手，请用乌克兰语回答。",
+                       "hi": "सिस्टम निर्देश (वैकल्पिक), जैसे: आप एक संक्षिप्त सहायक हैं, यूक्रेनियन में उत्तर दें।",
+                       "es": "Instrucción de sistema (opcional), p. ej.: Eres un asistente conciso, responde en ucraniano.",
+                       "fr": "Instruction système (facultatif), p. ex. : Tu es un assistant concis, réponds en ukrainien.",
+                       "ar": "تعليمات النظام (اختيارية)، مثل: أنت مساعد مختصر، أجب بالأوكرانية.",
+                       "pt": "Instrução de sistema (opcional), ex.: És um assistente conciso, responde em ucraniano.",
+                       "de": "Systemanweisung (optional), z. B.: Du bist ein prägnanter Assistent, antworte auf Ukrainisch.",
+                       "ja": "システム指示（任意）、例：あなたは簡潔なアシスタントです。ウクライナ語で答えてください。"},
     "gguf_note":      {"uk": "Файловий CDN huggingface.co заблокований на сервері, тому модель не можна pullʼнути звідси напряму.\nЗавантаж .gguf на своєму ПК з huggingface.co (там CDN доступний) і передай файлом по LAN.\nІмпорт 5ГБ файлу займає ~1-2 хв по LAN + ~2 хв на імпорт в Ollama.",
                        "en": "The file CDN of huggingface.co is blocked on the server, so the model cannot be pulled from here directly.\nDownload the .gguf on your PC from huggingface.co (the CDN is available there) and pass it as a file over LAN.\nImporting a 5 GB file takes ~1-2 min over LAN + ~2 min to import into Ollama.",
                        "zh": "服务器屏蔽了 huggingface.co 的文件 CDN，因此无法从这里直接 pull 模型。\n在你的电脑上从 huggingface.co 下载 .gguf（那里 CDN 可用），然后通过 LAN 以文件方式传过来。\n导入 5 GB 文件约需 LAN 上 1-2 分钟 + Ollama 导入约 2 分钟。",
@@ -392,130 +392,8 @@ _i18n.register("models", {
                        "ja": "{name} を削除しますか？"},
 })
 
-# частина 2: легасі-сторінка датасетів і детальна сторінка моделі
+# частина 2: детальна сторінка моделі
 _i18n.register("models", {
-    "ds_subtitle":    {"uk": "Навчальні приклади для створення власних моделей Ollama",
-                       "en": "Training examples for building your own Ollama models",
-                       "zh": "用于创建自定义 Ollama 模型的训练示例",
-                       "hi": "अपने Ollama मॉडल बनाने के लिए प्रशिक्षण उदाहरण",
-                       "es": "Ejemplos de entrenamiento para crear tus propios modelos Ollama",
-                       "fr": "Exemples d'entraînement pour créer vos propres modèles Ollama",
-                       "ar": "أمثلة تدريب لإنشاء نماذج Ollama الخاصة بك",
-                       "pt": "Exemplos de treino para criar os seus próprios modelos Ollama",
-                       "de": "Trainingsbeispiele für eigene Ollama-Modelle",
-                       "ja": "独自の Ollama モデルを作るための学習例"},
-    "btn_view":       {"uk": "Переглянути", "en": "View", "zh": "查看", "hi": "देखें",
-                       "es": "Ver", "fr": "Voir", "ar": "عرض", "pt": "Ver",
-                       "de": "Ansehen", "ja": "表示"},
-    "tip_delete_ds":  {"uk": "Безповоротно видалити файл датасету",
-                       "en": "Delete the dataset file irreversibly",
-                       "zh": "不可逆地删除数据集文件", "hi": "डेटासेट फ़ाइल अपरिवर्तनीय रूप से हटाएँ",
-                       "es": "Eliminar el archivo del dataset de forma irreversible",
-                       "fr": "Supprimer définitivement le fichier du dataset",
-                       "ar": "حذف ملف مجموعة البيانات نهائيًا", "pt": "Eliminar o ficheiro do dataset de forma irreversível",
-                       "de": "Dataset-Datei unwiderruflich löschen", "ja": "データセットファイルを元に戻せない形で削除"},
-    "empty_datasets": {"uk": "Датасетів немає. Завантажте перший (.jsonl або .txt).",
-                       "en": "No datasets yet. Upload the first one (.jsonl or .txt).",
-                       "zh": "还没有数据集。请上传第一个（.jsonl 或 .txt）。",
-                       "hi": "अभी कोई डेटासेट नहीं है। पहला अपलोड करें (.jsonl या .txt)।",
-                       "es": "No hay datasets. Sube el primero (.jsonl o .txt).",
-                       "fr": "Aucun dataset. Téléversez le premier (.jsonl ou .txt).",
-                       "ar": "لا توجد مجموعات بيانات. ارفع أول واحدة (.jsonl أو .txt).",
-                       "pt": "Não há datasets. Envie o primeiro (.jsonl ou .txt).",
-                       "de": "Keine Datasets. Laden Sie das erste hoch (.jsonl oder .txt).",
-                       "ja": "データセットがありません。最初のもの（.jsonl または .txt）をアップロードしてください。"},
-    "ds_hint_head":   {"uk": "Формат JSONL — один JSON-обʼєкт на рядок. Приклади рядків:",
-                       "en": "JSONL format — one JSON object per line. Sample lines:",
-                       "zh": "JSONL 格式 — 每行一个 JSON 对象。示例行：",
-                       "hi": "JSONL प्रारूप — प्रति पंक्ति एक JSON ऑब्जेक्ट। नमूना पंक्तियाँ:",
-                       "es": "Formato JSONL — un objeto JSON por línea. Líneas de ejemplo:",
-                       "fr": "Format JSONL — un objet JSON par ligne. Exemples de lignes :",
-                       "ar": "تنسيق JSONL — كائن JSON واحد لكل سطر. أمثلة أسطر:",
-                       "pt": "Formato JSONL — um objeto JSON por linha. Linhas de exemplo:",
-                       "de": "JSONL-Format — ein JSON-Objekt pro Zeile. Beispielzeilen:",
-                       "ja": "JSONL 形式 — 1 行に 1 個の JSON オブジェクト。行の例："},
-    "ds_hint_samples": {"uk": "<pre>{\"instruction\": \"Як сделать X?\", \"input\": \"\", \"output\": \"Так: ...\"}\n{\"prompt\": \"Питання?\", \"response\": \"Відповідь.\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"Привіт\"}, {\"role\": \"assistant\", \"content\": \"Привіт! Чим можу допомогти?\"}]}</pre>",
-                        "en": "<pre>{\"instruction\": \"How do I do X?\", \"input\": \"\", \"output\": \"Like this: ...\"}\n{\"prompt\": \"A question?\", \"response\": \"An answer.\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"Hi\"}, {\"role\": \"assistant\", \"content\": \"Hi! How can I help?\"}]}</pre>",
-                        "zh": "<pre>{\"instruction\": \"怎么做X？\", \"input\": \"\", \"output\": \"这样：...\"}\n{\"prompt\": \"问题？\", \"response\": \"回答。\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"你好\"}, {\"role\": \"assistant\", \"content\": \"你好！有什么可以帮你？\"}]}</pre>",
-                        "hi": "<pre>{\"instruction\": \"X कैसे करें?\", \"input\": \"\", \"output\": \"ऐसे: ...\"}\n{\"prompt\": \"सवाल?\", \"response\": \"जवाब।\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"नमस्ते\"}, {\"role\": \"assistant\", \"content\": \"नमस्ते! मैं कैसे मदद कर सकता हूँ?\"}]}</pre>",
-                        "es": "<pre>{\"instruction\": \"¿Cómo hago X?\", \"input\": \"\", \"output\": \"Así: ...\"}\n{\"prompt\": \"¿Una pregunta?\", \"response\": \"Una respuesta.\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"Hola\"}, {\"role\": \"assistant\", \"content\": \"¡Hola! ¿En qué puedo ayudarte?\"}]}</pre>",
-                        "fr": "<pre>{\"instruction\": \"Comment faire X ?\", \"input\": \"\", \"output\": \"Ainsi : ...\"}\n{\"prompt\": \"Une question ?\", \"response\": \"Une réponse.\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}, {\"role\": \"assistant\", \"content\": \"Bonjour ! Comment puis-je aider ?\"}]}</pre>",
-                        "ar": "<pre>{\"instruction\": \"كيف أفعل X؟\", \"input\": \"\", \"output\": \"هكذا: ...\"}\n{\"prompt\": \"سؤال؟\", \"response\": \"إجابة.\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"مرحبًا\"}, {\"role\": \"assistant\", \"content\": \"مرحبًا! كيف أستطيع المساعدة؟\"}]}</pre>",
-                        "pt": "<pre>{\"instruction\": \"Como fazer X?\", \"input\": \"\", \"output\": \"Assim: ...\"}\n{\"prompt\": \"Uma pergunta?\", \"response\": \"Uma resposta.\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"Olá\"}, {\"role\": \"assistant\", \"content\": \"Olá! Como posso ajudar?\"}]}</pre>",
-                        "de": "<pre>{\"instruction\": \"Wie mache ich X?\", \"input\": \"\", \"output\": \"So: ...\"}\n{\"prompt\": \"Eine Frage?\", \"response\": \"Eine Antwort.\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"Hallo\"}, {\"role\": \"assistant\", \"content\": \"Hallo! Wie kann ich helfen?\"}]}</pre>",
-                        "ja": "<pre>{\"instruction\": \"Xのやり方は？\", \"input\": \"\", \"output\": \"こうです: ...\"}\n{\"prompt\": \"質問？\", \"response\": \"回答。\"}\n{\"messages\": [{\"role\": \"user\", \"content\": \"こんにちは\"}, {\"role\": \"assistant\", \"content\": \"こんにちは！何をお手伝いしましょうか？\"}]}</pre>"},
-    "ds_h2_list":     {"uk": "Список", "en": "List", "zh": "列表", "hi": "सूची",
-                       "es": "Lista", "fr": "Liste", "ar": "القائمة", "pt": "Lista",
-                       "de": "Liste", "ja": "一覧"},
-    "th_examples_cnt": {"uk": "Прикладів", "en": "Examples", "zh": "示例数", "hi": "उदाहरण",
-                        "es": "Ejemplos", "fr": "Exemples", "ar": "أمثلة", "pt": "Exemplos",
-                        "de": "Beispiele", "ja": "例数"},
-    "ds_h2_upload":   {"uk": "Завантажити датасет", "en": "Upload a dataset",
-                       "zh": "上传数据集", "hi": "डेटासेट अपलोड करें",
-                       "es": "Subir un dataset", "fr": "Téléverser un dataset",
-                       "ar": "رفع مجموعة بيانات", "pt": "Enviar um dataset",
-                       "de": "Dataset hochladen", "ja": "データセットをアップロード"},
-    "ph_ds_name":     {"uk": "імʼя файлу, напр. faq-ua", "en": "file name, e.g. faq-ua",
-                       "zh": "文件名，例如 faq-ua", "hi": "फ़ाइल नाम, जैसे faq-ua",
-                       "es": "nombre del archivo, p. ej. faq-ua", "fr": "nom du fichier, p. ex. faq-ua",
-                       "ar": "اسم الملف، مثل faq-ua", "pt": "nome do ficheiro, ex.: faq-ua",
-                       "de": "Dateiname, z. B. faq-ua", "ja": "ファイル名、例: faq-ua"},
-    "tip_ds_name":    {"uk": "Без розширення — .jsonl буде додано автоматично",
-                       "en": "Without an extension — .jsonl is added automatically",
-                       "zh": "不带扩展名 — 会自动加上 .jsonl", "hi": "एक्सटेंशन के बिना — .jsonl स्वतः जुड़ जाएगा",
-                       "es": "Sin extensión — .jsonl se añade automáticamente",
-                       "fr": "Sans extension — .jsonl sera ajouté automatiquement",
-                       "ar": "بدون امتداد — سيُضاف .jsonl تلقائيًا", "pt": "Sem extensão — .jsonl é adicionado automaticamente",
-                       "de": "Ohne Endung — .jsonl wird automatisch ergänzt", "ja": "拡張子なし — .jsonl は自動的に付きます"},
-    "tip_ds_file":    {"uk": "Файл до 50 МБ, розширення .jsonl або .txt",
-                       "en": "File up to 50 MB, .jsonl or .txt extension",
-                       "zh": "文件最大 50 MB，扩展名 .jsonl 或 .txt", "hi": "फ़ाइल 50 MB तक, एक्सटेंशन .jsonl या .txt",
-                       "es": "Archivo de hasta 50 MB, extensión .jsonl o .txt",
-                       "fr": "Fichier jusqu'à 50 Mo, extension .jsonl ou .txt",
-                       "ar": "ملف حتى 50 ميغابايت، امتداد .jsonl أو .txt", "pt": "Ficheiro até 50 MB, extensão .jsonl ou .txt",
-                       "de": "Datei bis 50 MB, Endung .jsonl oder .txt", "ja": "ファイルは最大 50 MB、拡張子は .jsonl または .txt"},
-    "ph_ds_paste":    {"uk": "…або вставте вміст JSONL сюди (alternativa до файлу)",
-                       "en": "…or paste JSONL content here (alternative to a file)",
-                       "zh": "…或在此粘贴 JSONL 内容（文件的替代方式）",
-                       "hi": "…या JSONL सामग्री यहाँ पेस्ट करें (फ़ाइल का विकल्प)",
-                       "es": "…o pega aquí el contenido JSONL (alternativa al archivo)",
-                       "fr": "…ou collez ici le contenu JSONL (alternative au fichier)",
-                       "ar": "…أو الصق محتوى JSONL هنا (بديل عن الملف)",
-                       "pt": "…ou cole aqui o conteúdo JSONL (alternativa ao ficheiro)",
-                       "de": "…oder JSONL-Inhalt hier einfügen (Alternative zur Datei)",
-                       "ja": "…または JSONL の内容をここに貼り付け（ファイルの代わり）"},
-    "ds_view_title":  {"uk": "Датасет: {name}", "en": "Dataset: {name}", "zh": "数据集：{name}",
-                       "hi": "डेटासेट: {name}", "es": "Dataset: {name}", "fr": "Dataset : {name}",
-                       "ar": "مجموعة البيانات: {name}", "pt": "Dataset: {name}", "de": "Dataset: {name}",
-                       "ja": "データセット: {name}"},
-    "ds_view_sub":    {"uk": "{n} розпізнаних прикладів · превʼю перших 10",
-                       "en": "{n} recognized examples · preview of the first 10",
-                       "zh": "{n} 个识别出的示例 · 前 10 条预览",
-                       "hi": "{n} पहचाने गए उदाहरण · पहले 10 का प्रीव्यू",
-                       "es": "{n} ejemplos reconocidos · vista previa de los primeros 10",
-                       "fr": "{n} exemples reconnus · aperçu des 10 premiers",
-                       "ar": "{n} مثالًا مُتعرفًا عليه · معاينة أول 10",
-                       "pt": "{n} exemplos reconhecidos · pré-visualização dos primeiros 10",
-                       "de": "{n} erkannte Beispiele · Vorschau der ersten 10",
-                       "ja": "{n} 個の認識済み例 · 最初の 10 件のプレビュー"},
-    "empty_examples": {"uk": "Не розпізнано жодного прикладу — перевірте формат JSONL.",
-                       "en": "No example was recognized — check the JSONL format.",
-                       "zh": "未识别出任何示例 — 请检查 JSONL 格式。",
-                       "hi": "कोई उदाहरण नहीं पहचाना गया — JSONL प्रारूप जाँचें।",
-                       "es": "No se reconoció ningún ejemplo — revisa el formato JSONL.",
-                       "fr": "Aucun exemple reconnu — vérifiez le format JSONL.",
-                       "ar": "لم يُتعرف على أي مثال — تحقق من تنسيق JSONL.",
-                       "pt": "Nenhum exemplo reconhecido — verifique o formato JSONL.",
-                       "de": "Kein Beispiel erkannt — JSONL-Format prüfen.",
-                       "ja": "例を 1 つも認識できませんでした — JSONL 形式を確認してください。"},
-    "link_back_datasets": {"uk": "До списку датасетів", "en": "Back to the dataset list",
-                           "zh": "返回数据集列表", "hi": "डेटासेट सूची पर वापस",
-                           "es": "Volver a la lista de datasets", "fr": "Retour à la liste des datasets",
-                           "ar": "العودة إلى قائمة مجموعات البيانات", "pt": "Voltar à lista de datasets",
-                           "de": "Zurück zur Dataset-Liste", "ja": "データセット一覧に戻る"},
-    "page_ds_view":   {"uk": "Перегляд датасету", "en": "Dataset view", "zh": "数据集查看", "hi": "डेटासेट देखें",
-                       "es": "Vista del dataset", "fr": "Vue du dataset", "ar": "عرض مجموعة البيانات",
-                       "pt": "Vista do dataset", "de": "Dataset-Ansicht", "ja": "データセット表示"},
     "kv_state":       {"uk": "Стан", "en": "State", "zh": "状态", "hi": "स्थिति",
                        "es": "Estado", "fr": "État", "ar": "الحالة", "pt": "Estado",
                        "de": "Zustand", "ja": "状態"},
@@ -625,7 +503,6 @@ router = APIRouter()
 
 MODEL_NAME_RE = re.compile(r"^[\w./:-]+$")
 DATASET_FILE_RE = re.compile(r"^[\w-]+\.jsonl$")
-MAX_UPLOAD = 50 * 2**20  # 50 МБ
 GGUF_CHUNK = 8 * 2**20   # 8 МБ — потоковий запис GGUF
 GGUF_MAX = 40 * 2**30    # ліміт розміру GGUF-файлу (40 ГБ)
 GGUF_DIR = DATA / "gguf"
@@ -720,7 +597,7 @@ async function pollJobs(){
     const d = await r.json();
     const ids = Object.keys(d.jobs);
     const box = document.getElementById('jobs');
-    if(!ids.length){ box.innerHTML = ''; return; }
+    if(!ids.length){ box.innerHTML = ''; box.style.display='none'; return; }
     let h = '';
     for(const id of ids){
       const j = d.jobs[id];
@@ -731,6 +608,7 @@ async function pollJobs(){
            "<div class='bar "+cls+"'><i style='width:"+pct+"%'></i></div>";
     }
     box.innerHTML = h;
+    box.style.display='';
     if(ids.some(k => d.jobs[k].status==='done' || d.jobs[k].status==='error'))
       setTimeout(()=>location.reload(), 4000);
   }catch(err){}
@@ -825,7 +703,7 @@ def models_page(req: Request, ok: str = "", err: str = ""):
     body = f"""
 {head(e(_i18n.tr('nav.models')), e(_i18n.tr('models.subtitle')))}
 {note}
-<div class='card' id='jobs'></div>
+<div class='card' id='jobs' style='display:none'></div>
 <h2>{e(_i18n.tr('models.h2_loaded'))}</h2>
 <div class='card'>{loaded}</div>
 <h2>{e(_i18n.tr('models.h2_all'))} <span class='mut' style='font-size:12px'>({len(tags.get('models', []))})</span></h2>
@@ -939,126 +817,6 @@ def models_delete(req: Request, name: str = Form("")):
     ollama_api("/api/delete", "DELETE", {"model": name}, timeout=30)
     audit("model_delete", name)
     return RedirectResponse("/models", 303)
-
-
-# ---------- /datasets ----------
-@router.get("/datasets", response_class=HTMLResponse)
-def datasets_page(req: Request):
-    if not session_ok(req):
-        return RedirectResponse("/login", 303)
-    set_ip(req)
-    rows = ""
-    for p in sorted(DATASETS_DIR.glob("*.jsonl")):
-        try:
-            n = len(dataset_examples(p.read_text(errors="replace")))
-        except OSError:
-            n = 0
-        cfr = e(_i18n.tr("models.confirm_delete").format(name=p.name))
-        rows += (f"<tr><td><b>{e(p.name)}</b></td><td>{n}</td>"
-                 f"<td>{p.stat().st_size // 1024} {e(_i18n.tr('unit.kb'))}</td>"
-                 f"<td><a href='/datasets/view?f={e(p.name)}'>{e(_i18n.tr('models.btn_view'))}</a> "
-                 f"<form class='inline' method='post' action='/datasets/delete' "
-                 f"onsubmit=\"return confirm('{cfr}')\">"
-                 f"<input type='hidden' name='name' value='{e(p.name)}'>"
-                 f"<button class='danger' data-tip='{e(_i18n.tr('models.tip_delete_ds'))}'>{e(_i18n.tr('ui.delete'))}</button></form></td></tr>")
-    if not rows:
-        rows = f"<tr><td colspan='4'>{e(_i18n.tr('models.empty_datasets'))}</td></tr>"
-
-    hint = (f"<p class='mut' style='font-size:12px'>{e(_i18n.tr('models.ds_hint_head'))}</p>"
-            + _i18n.tr("models.ds_hint_samples"))
-
-    body = f"""
-{head(e(_i18n.tr('nav.datasets')), e(_i18n.tr('models.ds_subtitle')))}
-<h2>{e(_i18n.tr('models.ds_h2_list'))} <span class='mut' style='font-size:12px'>({len(rows.splitlines())})</span></h2>
-<div class='card'><table><tr><th>{e(_i18n.tr('models.th_file'))}</th><th>{e(_i18n.tr('models.th_examples_cnt'))}</th><th>{e(_i18n.tr('models.th_size'))}</th><th>{e(_i18n.tr('ui.actions'))}</th></tr>{rows}</table></div>
-<h2>{e(_i18n.tr('models.ds_h2_upload'))}</h2>
-<div class='card'>
-<form method='post' action='/datasets/upload' enctype='multipart/form-data'>
-<div class='row'>
-<input name='name' placeholder='{e(_i18n.tr('models.ph_ds_name'))}' data-tip='{e(_i18n.tr('models.tip_ds_name'))}'>
-<input type='file' name='file' accept='.jsonl,.txt' data-tip='{e(_i18n.tr('models.tip_ds_file'))}'>
-</div>
-<br><textarea name='text' rows='5' placeholder='{e(_i18n.tr('models.ph_ds_paste'))}'></textarea>
-<br><br><button>{e(_i18n.tr('ui.download'))}</button>
-</form>
-{hint}</div>"""
-    return page(_i18n.tr("nav.datasets"), body, active="/datasets")
-
-
-@router.get("/datasets/view", response_class=HTMLResponse)
-def datasets_view(req: Request, f: str = ""):
-    if not session_ok(req):
-        return RedirectResponse("/login", 303)
-    set_ip(req)
-    if not DATASET_FILE_RE.match(f):
-        return RedirectResponse("/datasets", 303)
-    path = DATASETS_DIR / f
-    if not path.is_file():
-        return RedirectResponse("/datasets", 303)
-    text = path.read_text(errors="replace")
-    examples = dataset_examples(text)
-    prev = ""
-    for user, assistant in examples[:10]:
-        prev += f"<pre><b>USER:</b> {e(user)}\n<b>ASSISTANT:</b> {e(assistant)}</pre>"
-    if not prev:
-        prev = f"<p class='err'>{e(_i18n.tr('models.empty_examples'))}</p>"
-    v_title = _i18n.tr("models.ds_view_title").format(name=e(f))
-    v_sub = _i18n.tr("models.ds_view_sub").format(n=len(examples))
-    body = f"""
-{head(v_title, v_sub)}
-<div class='card'>{prev}</div>
-<p><a href='/datasets'>{e(_i18n.tr('models.link_back_datasets'))}</a></p>"""
-    return page(_i18n.tr("models.page_ds_view"), body, active="/datasets")
-
-
-@router.post("/datasets/upload")
-async def datasets_upload(req: Request, name: str = Form(""),
-                          file: UploadFile = File(None), text: str = Form("")):
-    if not session_ok(req):
-        return RedirectResponse("/login", 303)
-    set_ip(req)
-    data = b""
-    if file is not None and file.filename:
-        stem = re.sub(r"[^\w-]", "_", Path(file.filename).stem.strip("._") or "dataset")[:40] or "dataset"
-        chunks = []
-        total = 0
-        while chunk := await file.read(2**20):
-            total += len(chunk)
-            if total > MAX_UPLOAD:
-                audit("dataset_upload_reject", f"{file.filename}: >50 МБ")
-                return RedirectResponse("/datasets?err=size", 303)
-            chunks.append(chunk)
-        data = b"".join(chunks)
-        if not name.strip():
-            name = stem
-    if text.strip():
-        data = text.strip().encode()
-    fname = re.sub(r"[^\w-]", "_", name.strip())[:40].strip("_")
-    if not fname or not data:
-        audit("dataset_upload_reject", name[:40] or "(порожньо)")
-        return RedirectResponse("/datasets?err=empty", 303)
-    if not fname.endswith(".jsonl"):
-        fname += ".jsonl"
-    (DATASETS_DIR / fname).write_bytes(data)
-    audit("dataset_upload", f"{fname} ({len(data) // 1024} КБ)")
-    return RedirectResponse("/datasets", 303)
-
-
-@router.post("/datasets/delete")
-async def datasets_delete(req: Request, name: str = Form("")):
-    if not session_ok(req):
-        return RedirectResponse("/login", 303)
-    set_ip(req)
-    if not DATASET_FILE_RE.match(name):
-        audit("dataset_delete_reject", name[:80])
-        return RedirectResponse("/datasets", 303)
-    path = DATASETS_DIR / name
-    try:
-        path.unlink()
-        audit("dataset_delete", name)
-    except OSError:
-        pass
-    return RedirectResponse("/datasets", 303)
 
 
 # ---------- створення моделі з датасету ----------

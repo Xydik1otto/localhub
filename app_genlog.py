@@ -23,7 +23,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
-from common import DATA, IS_WINDOWS, audit, e, head, page, run_cmd, session_ok, set_ip
+from common import (DATA, IS_WINDOWS, audit, e, head, page, read_json_compat,
+                    run_cmd, session_ok, set_ip)
 
 router = APIRouter()
 GENLOG_FILE = DATA / "genlog.jsonl"
@@ -110,13 +111,13 @@ _i18n.register("genlog", {
 
 def _state() -> dict:
     try:
-        return json.loads(STATE_FILE.read_text())
+        return json.loads(read_json_compat(STATE_FILE))
     except (OSError, ValueError):
         return {"service": "ollama", "last_ts": "", "log_file": ""}
 
 
 def _save_state(st: dict):
-    STATE_FILE.write_text(json.dumps(st))
+    STATE_FILE.write_text(json.dumps(st), encoding="utf-8")
 
 
 def _dur_s(tok: str) -> float:
@@ -163,7 +164,7 @@ def parse_journal(text: str) -> list:
 def _read_records() -> list:
     try:
         out = []
-        for line in GENLOG_FILE.read_text().splitlines():
+        for line in read_json_compat(GENLOG_FILE).splitlines():
             try:
                 out.append(json.loads(line))
             except json.JSONDecodeError:
@@ -189,7 +190,7 @@ def _append_records(recs: list) -> int:
     uniq.sort(key=lambda r: r["ts"])
     if len(uniq) > RECORDS_CAP:
         uniq = uniq[-RECORDS_CAP:]
-    GENLOG_FILE.write_text("".join(json.dumps(r) + "\n" for r in uniq))
+    GENLOG_FILE.write_text("".join(json.dumps(r) + "\n" for r in uniq), encoding="utf-8")
     return len(recs)
 
 

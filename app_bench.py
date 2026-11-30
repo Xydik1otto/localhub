@@ -365,7 +365,7 @@ async function pollBench(){
     const d = await r.json();
     const ids = Object.keys(d.jobs);
     const box = document.getElementById('benchjobs');
-    if(!ids.length){ box.innerHTML = ''; return; }
+    if(!ids.length){ box.innerHTML = ''; box.style.display='none'; return; }
     let h = '';
     for(const id of ids){
       const j = d.jobs[id];
@@ -376,6 +376,7 @@ async function pollBench(){
            "<div class='bar "+cls+"'><i style='width:"+pct+"%'></i></div>";
     }
     box.innerHTML = h;
+    box.style.display='';
     if(ids.some(k => d.jobs[k].status==='done' || d.jobs[k].status==='error'))
       setTimeout(()=>location.reload(), 4000);
   }catch(err){}
@@ -399,8 +400,14 @@ def bench_page(req: Request, ok: str = "", err: str = ""):
     elif err == "empty":
         note = f"<div class='top-note'>{_i18n.tr('bench.note_empty')}</div>"
 
-    opts = "".join(f"<option value='{e(m.get('name', ''))}'>{e(m.get('name', ''))}</option>"
-                   for m in models)
+    # дефолт вибору моделі в «новому запуску» — НАЙМЕНША за розміром:
+    # важкий довгий прогін користувач має вибирати свідомо, а не випадково
+    ordered = sorted(models, key=lambda m: (m.get("size", 0)
+                                            if isinstance(m.get("size"), (int, float)) else 0,
+                                            str(m.get("name", ""))))
+    opts = "".join(f"<option value='{e(m.get('name', ''))}'"
+                   f"{' selected' if i == 0 else ''}>{e(m.get('name', ''))}</option>"
+                   for i, m in enumerate(ordered))
     boxes = "".join(
         f"<label style='margin-right:14px'><input type='checkbox' name='sets' value='{k}' checked> {_i18n.tr(SET_LABEL_KEYS[k])}</label>"
         for k in SET_KEYS)
@@ -445,7 +452,7 @@ def bench_page(req: Request, ok: str = "", err: str = ""):
     body = f"""
 {head(_i18n.tr('nav.bench'), _i18n.tr('bench.sub'))}
 {note}
-<div class='card' id='benchjobs'></div>
+<div class='card' id='benchjobs' style='display:none'></div>
 <h2>{_i18n.tr('bench.h2_new')}</h2>
 <div class='card'>
 <form method='post' action='/bench/run'>

@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """LocalHub i18n — локалізація інтерфейсу. Мови: en, zh, hi, es, fr, ar, pt, de, ja, uk."""
 import json
+import os
+import tempfile
+import threading
 from pathlib import Path
 
-DATA = Path(__file__).parent / "data"
+from data_paths import DATA
+
 LANG_FILE = DATA / "lang.json"
+_LANG_LOCK = threading.RLock()
 DEFAULT_LANG = "uk"
 SUPPORTED = ["uk", "en", "zh", "hi", "es", "fr", "ar", "pt", "de", "ja"]
 RTL = {"ar"}  # мови з письмом справа-наліво
@@ -295,17 +300,46 @@ NAMES = {"uk": "Українська", "en": "English", "zh": "中文", "hi": "�
          "fr": "Français", "ar": "العربية", "pt": "Português", "de": "Deutsch", "ja": "日本語"}
 
 def _user_lang():
-    try:
-        return json.loads(LANG_FILE.read_text()).get("lang", DEFAULT_LANG)
-    except Exception:
-        return DEFAULT_LANG
+    with _LANG_LOCK:
+        try:
+            code = json.loads(LANG_FILE.read_text(encoding="utf-8")).get("lang", DEFAULT_LANG)
+            return code if code in SUPPORTED else DEFAULT_LANG
+        except (OSError, ValueError, AttributeError, TypeError):
+            return DEFAULT_LANG
 
 def set_lang(code):
-    if code in SUPPORTED:
-        DATA.mkdir(parents=True, exist_ok=True)
-        LANG_FILE.write_text(json.dumps({"lang": code}))
+    if code not in SUPPORTED:
+        return False
+    with _LANG_LOCK:
+        return _write_language(code)
+
+
+def _write_language(code):
+    LANG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=LANG_FILE.parent,
+                                         prefix="lang-", suffix=".tmp", delete=False) as stream:
+            tmp = Path(stream.name)
+            json.dump({"lang": code}, stream)
+        os.replace(tmp, LANG_FILE)
         return True
-    return False
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def _migrate_legacy_language(legacy=None):
+    """Keep an existing checkout's preference; explicit storage overrides start isolated."""
+    legacy = Path(legacy) if legacy else Path(__file__).parent / "data" / "lang.json"
+    if os.environ.get("LOCALHUB_DATA_DIR") or LANG_FILE.exists() or legacy.resolve() == LANG_FILE.resolve():
+        return
+    try:
+        code = json.loads(legacy.read_text(encoding="utf-8")).get("lang")
+        if code in SUPPORTED:
+            set_lang(code)
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
 
 def tr(key, lang=None):
     lang = lang or _user_lang()
@@ -361,6 +395,10 @@ def dir_attr(lang=None):
 
 # ---- UI-polish 2026-11-29 (додано до циклу ui-review; агенти лише споживають tr) ----
 T.update({
+    "ui.language": {"uk": "Мова", "en": "Language", "zh": "语言", "hi": "भाषा", "es": "Idioma", "fr": "Langue", "ar": "اللغة", "pt": "Idioma", "de": "Sprache", "ja": "言語"},
+    "ui.resize_sidebar": {"uk": "Змінити ширину меню", "en": "Resize sidebar", "zh": "调整侧栏宽度", "hi": "साइडबार का आकार बदलें", "es": "Cambiar ancho del menú", "fr": "Redimensionner le menu", "ar": "تغيير عرض الشريط الجانبي", "pt": "Redimensionar menu", "de": "Seitenleiste vergrößern oder verkleinern", "ja": "サイドバーの幅を変更"},
     "login.wrong": {"uk": "Невірний пароль.", "en": "Incorrect password.", "zh": "密码错误。", "hi": "गलत पासवर्ड।", "es": "Contraseña incorrecta.", "fr": "Mot de passe incorrect.", "ar": "كلمة المرور غير صحيحة.", "pt": "Palavra-passe incorreta.", "de": "Falsches Passwort.", "ja": "パスワードが正しくありません。"},
     "ui.net_err": {"uk": "Помилка мережі. Спробуйте ще раз.", "en": "Network error. Please try again.", "zh": "网络错误，请重试。", "hi": "नेटवर्क त्रुटि। पुनः प्रयास करें।", "es": "Error de red. Inténtelo de nuevo.", "fr": "Erreur réseau. Veuillez réessayer.", "ar": "خطأ في الشبكة. حاول مرة أخرى.", "pt": "Erro de rede. Tente novamente.", "de": "Netzwerkfehler. Bitte erneut versuchen.", "ja": "ネットワークエラーです。もう一度お試しください。"},
 })
+
+_migrate_legacy_language()

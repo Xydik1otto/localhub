@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LocalHub v2 — мультикористувацькість з ролями: керування гостями (admin) + вхід гостя за PIN."""
-import base64, hashlib, json, re, secrets, time
+import base64, hashlib, hmac, json, re, secrets, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,7 +24,7 @@ _i18n.register("users", {
     "th_last": {"uk": "Останній вхід", "en": "Last sign-in", "zh": "上次登录", "hi": "अंतिम लॉगिन", "es": "Último acceso", "fr": "Dernière connexion", "ar": "آخر دخول", "pt": "Último acesso", "de": "Letzte Anmeldung", "ja": "最終ログイン"},
     "empty": {"uk": "Гостей ще немає. Додайте першого користувача нижче.", "en": "No guests yet. Add the first user below.", "zh": "还没有客人。请在下方添加第一位用户。", "hi": "अभी कोई अतिथि नहीं। पहला उपयोगकर्ता नीचे जोड़ें।", "es": "Aún no hay invitados. Añada el primer usuario abajo.", "fr": "Aucun invité pour l'instant. Ajoutez le premier utilisateur ci-dessous.", "ar": "لا يوجد ضيوف بعد. أضف المستخدم الأول أدناه.", "pt": "Ainda não há convidados. Adicione o primeiro usuário abaixo.", "de": "Noch keine Gäste. Legen Sie den ersten Benutzer unten an.", "ja": "ゲストはまだいません。下で最初のユーザーを追加してください。"},
     "add_h2": {"uk": "Додати користувача", "en": "Add user", "zh": "添加用户", "hi": "उपयोगकर्ता जोड़ें", "es": "Añadir usuario", "fr": "Ajouter un utilisateur", "ar": "إضافة مستخدم", "pt": "Adicionar usuário", "de": "Benutzer hinzufügen", "ja": "ユーザーを追加"},
-    "ph_pin": {"uk": "PIN 4-8 цифр", "en": "PIN 4-8 digits", "zh": "PIN 4-8 位数字", "hi": "PIN 4-8 अंक", "es": "PIN de 4-8 dígitos", "fr": "PIN 4-8 chiffres", "ar": "رمز PIN من 4-8 أرقام", "pt": "PIN de 4-8 dígitos", "de": "PIN 4-8 Ziffern", "ja": "PIN 4-8桁の数字"},
+    "ph_pin": {"uk": "PIN 6-8 цифр", "en": "PIN 6-8 digits", "zh": "PIN 6-8 位数字", "hi": "PIN 6-8 अंक", "es": "PIN de 6-8 dígitos", "fr": "PIN 6-8 chiffres", "ar": "رمز PIN من 6-8 أرقام", "pt": "PIN de 6-8 dígitos", "de": "PIN 6-8 Ziffern", "ja": "PIN 6-8桁の数字"},
     "ph_pin_short": {"uk": "PIN", "en": "PIN", "zh": "PIN", "hi": "PIN", "es": "PIN", "fr": "PIN", "ar": "PIN", "pt": "PIN", "de": "PIN", "ja": "PIN"},
     "allowed_hint": {"uk": "Дозволені розділи (Ctrl/Cmd + клік — вибір кількох; нічого не вибрано = чат і база знань):", "en": "Allowed sections (Ctrl/Cmd + click to select several; nothing selected = chat and knowledge base):", "zh": "允许的栏目（Ctrl/Cmd + 点击可选择多项；不选 = 聊天和知识库）：", "hi": "अनुमत अनुभाग (कई चुनने के लिए Ctrl/Cmd + क्लिक; कुछ न चुना = चैट और ज्ञान कोष):", "es": "Secciones permitidas (Ctrl/Cmd + clic para seleccionar varias; nada seleccionado = chat y base de conocimiento):", "fr": "Sections autorisées (Ctrl/Cmd + clic pour en sélectionner plusieurs ; rien de sélectionné = chat et base de connaissances) :", "ar": "الأقسام المسموحة (Ctrl/Cmd + نقر لاختيار عدة أقسام؛ بلا اختيار = الدردشة وقاعدة المعرفة):", "pt": "Seções permitidas (Ctrl/Cmd + clique para selecionar várias; nada selecionado = chat e base de conhecimento):", "de": "Erlaubte Bereiche (Ctrl/Cmd + Klick für Mehrfachauswahl; nichts ausgewählt = Chat und Wissensbasis):", "ja": "許可セクション（Ctrl/Cmd + クリックで複数選択。未選択 = チャットとナレッジベース）："},
     "note_1": {"uk": "Гость входить на сторінці", "en": "The guest signs in on the page", "zh": "客人通过页面登录", "hi": "अतिथि इस पृष्ठ पर लॉगिन करता है", "es": "El invitado entra en la página", "fr": "L'invité se connecte sur la page", "ar": "يدخل الضيف عبر الصفحة", "pt": "O convidado entra na página", "de": "Der Gast meldet sich auf der Seite", "ja": "ゲストは次のページからログインします"},
@@ -47,11 +47,45 @@ router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
 GUEST_LOGIN = RedirectResponse("/users/guest-login", 303)
 USERS_FILE = DATA / "users.json"
-PIN_RE = re.compile(r"^\d{4,8}$")
+PIN_RE = re.compile(r"^\d{4,8}$")        # вхід: легасі-гості з 4-значними PIN логіняться далі
+PIN_NEW_RE = re.compile(r"^\d{6,8}$")    # створення/зміна: мінімум 6 цифр (B8)
+PIN_PBKDF2_ITERS = 200_000               # як в адмін-пароля (common.check_pw)
 DEFAULT_ALLOWED = ["/chat", "/rag"]
+
+
+def _pin_hash_v2(pin: str, salt_hex: str) -> str:
+    """v2: пер-юзерний salt + pbkdf2-hmac-sha256 (200k). Глобальний salt панелі
+    в схемі не бере участі, тому злив users.json не дає офлайн-перебору PIN."""
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(),
+                               bytes.fromhex(salt_hex), PIN_PBKDF2_ITERS).hex()
+
+
+def _pin_fields_v2(pin: str) -> dict:
+    """Поля PIN-запису v2: версія + пер-юзерний salt + pbkdf2-хеш."""
+    salt = secrets.token_hex(16)
+    return {"pin_ver": 2, "pin_salt": salt, "pin_hash": _pin_hash_v2(pin, salt)}
+
+
+def _pin_ok(u: dict, pin: str, auth_salt: str) -> tuple:
+    """(ok, needs_upgrade). v2 -> pbkdf2 з пер-юзерним salt; легасі -> старий
+    одинарний sha256 від глобального salt. Після успішної легасі-перевірки
+    гостя тихо ре-хешуємо у v2 (прозорий upgrade, див. guest_login)."""
+    try:
+        if u.get("pin_ver") == 2:
+            return (hmac.compare_digest(_pin_hash_v2(pin, u.get("pin_salt", "")),
+                                        u.get("pin_hash", "")), False)
+        legacy = hashlib.sha256((auth_salt + pin).encode()).hexdigest()
+        return (hmac.compare_digest(legacy, u.get("pin_hash", "")), True)
+    except ValueError:          # зіпсований pin_salt — як невірний PIN
+        return (False, False)
+
+
 # шляхи, які гость бачить навіть без дозволу (вхід, вихід, сторінка відмови, мова)
 ALWAYS_OK = ("/users/guest-login", "/users/login", "/users/guest-denied", "/lang")
-NAV_PATHS = [h for (_, h, _) in NAV if h != "/"]  # розділи, які можна видавати гостю
+# NAV-кортеж = (шлях, ключ назви, іконка): беремо ШЛЯХ і пару шлях/ключ —
+# сирі ключі 'nav.*' у value/label опцій і в allowed гостя не мають сенсу
+NAV_ITEMS = [(p, k) for (p, k, _) in NAV if p != "/"]  # розділи, які можна видавати гостю
+NAV_PATHS = [p for p, _ in NAV_ITEMS]
 NAME_RE = re.compile(r"^[\w \-'.\u0400-\u04FF]{1,32}$")
 
 
@@ -153,11 +187,11 @@ def users_page(req: Request):
     table = (f"<table><tr><th>{e(tr('users.name'))}</th><th>{e(tr('users.th_role'))}</th><th>{e(tr('users.th_allowed'))}</th><th>{e(tr('users.th_state'))}</th>"
              f"<th>{e(tr('users.th_last'))}</th><th></th></tr>{rows}</table>"
              if rows else f"<p class='mut'>{e(tr('users.empty'))}</p>")
-    opts = "".join(f"<option value='{e(p)}'>{e(p)}</option>" for p in NAV_PATHS)
+    opts = "".join(f"<option value='{e(p)}'>{e(tr(k))}</option>" for p, k in NAV_ITEMS)
     form = (f"<h2>{e(tr('users.add_h2'))}</h2><div class='card'>"
             f"<form method='post' action='/users/add'>"
             f"<input name='name' placeholder=\"{e(tr('users.name'))}\" maxlength='32' required style='width:220px'> "
-            f"<input name='pin' type='password' inputmode='numeric' pattern='\\d{{4,8}}' "
+            f"<input name='pin' type='password' inputmode='numeric' pattern='\\d{{6,8}}' "
             f"placeholder='{e(tr('users.ph_pin'))}' required style='width:170px'>"
             f"<br><br><label class='mut'>{e(tr('users.allowed_hint'))}</label><br>"
             f"<select name='allowed' multiple size='7' style='width:100%;max-width:420px'>{opts}</select>"
@@ -174,15 +208,14 @@ def users_add(req: Request, name: str = Form(""), pin: str = Form(""),
     if not is_admin(req): return LOGIN
     set_ip(req)
     name = name.strip()
-    if not NAME_RE.match(name) or not PIN_RE.match(pin):
+    if not NAME_RE.match(name) or not PIN_NEW_RE.match(pin):
         audit("users_add_reject", name); return RedirectResponse("/users", 303)
     d = load_users()
     if find_user(d, name):
         audit("users_add_dup", name); return RedirectResponse("/users", 303)
     ok_paths = [p for p in allowed if p in NAV_PATHS]
-    a = load_auth()
-    pin_hash = hashlib.sha256((a["salt"] + pin).encode()).hexdigest()
-    d["users"].append({"id": secrets.token_hex(4), "name": name, "pin_hash": pin_hash,
+    # B8: новий гость одразу у схемі v2 (пер-юзерний salt + pbkdf2 200k)
+    d["users"].append({"id": secrets.token_hex(4), "name": name, **_pin_fields_v2(pin),
                        "role": "guest", "allowed": ok_paths, "enabled": True,
                        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                        "last_login": "", "fails": 0, "locked_until": 0})
@@ -251,8 +284,16 @@ def guest_login(name: str = Form(""), pin: str = Form("")):
     if u and u.get("locked_until", 0) > time.time():
         audit("guest_login_locked", name)
         return RedirectResponse("/users/guest-login?err=locked", 303)
-    pin_hash = hashlib.sha256((a["salt"] + pin).encode()).hexdigest()
-    if u and u.get("enabled", True) and pin_hash == u.get("pin_hash"):
+    # B8: хешуємо лише коли гость існує і активний (pbkdf2 — не для пустих
+    # спроб); довжину обмежуємо, бо схеми зберігають лише 4-8-цифрові PIN.
+    ok, upgrade = False, False
+    if u and u.get("enabled", True) and pin.isdigit() and len(pin) <= 8:
+        ok, upgrade = _pin_ok(u, pin, a["salt"])
+    if u and ok:
+        if upgrade:
+            # тихий прозорий upgrade легасі-запису до v2 (пер-юзерний salt)
+            u.update(_pin_fields_v2(pin))
+            audit("guest_pin_rehash", name)
         u["fails"] = 0; u["locked_until"] = 0
         u["last_login"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         save_users(d); audit("guest_login_ok", name)

@@ -363,8 +363,9 @@ def _rate_ok(key_id: str, rpm_limit: int) -> bool:
         if not st or st["win"] != win:
             st = {"win": win, "n": 0}
             _rl[key_id] = st
-            if len(_rl) > 500:  # прибирання старих вікон
-                _rl = {k: v for k, v in _rl.items() if v["win"] >= win - 2}
+            if len(_rl) > 500:  # прибирання старих вікон (in-place, без rebind _rl)
+                for kid in [kid for kid, v in _rl.items() if v["win"] < win - 2]:
+                    _rl.pop(kid, None)
         if st["n"] >= rpm_limit:
             return False
         st["n"] += 1

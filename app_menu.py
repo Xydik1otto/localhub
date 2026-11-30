@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
-from common import (NAV_GROUPS, head, nav_group_label, page,
+from common import (LANGS_UI, NAV_GROUPS, e, head, nav_group_label, page,
                     session_ok, set_ip)
 
 router = APIRouter()
@@ -27,5 +27,12 @@ def menu_page(req: Request):
                      f"<span class='ic'>{icon}</span><span>{label}</span>"
                      f"</a>")
         parts += (f"<div class='card' style='padding:8px 6px'><div class='gname'>{nav_group_label(gname, lang)}</div>{rows}</div>")
-    body = (head(_i18n.tr('page.menu_title'), _i18n.tr('page.menu_sub')) + parts)
+    language = (
+        "<form class='card' method='post' action='/lang' style='margin-bottom:12px'>"
+        f"<label for='mobile-language'>{e(_i18n.tr('ui.language', lang))}</label>"
+        f"<select id='mobile-language' name='code' onchange='this.form.submit()' "
+        f"style='display:block;width:100%;margin-top:6px'>{LANGS_UI(lang)}</select>"
+        f"<noscript><button>{e(_i18n.tr('ui.save', lang))}</button></noscript></form>"
+    )
+    body = (head(_i18n.tr('page.menu_title'), _i18n.tr('page.menu_sub')) + language + parts)
     return page(_i18n.tr('page.menu'), body, "/menu")

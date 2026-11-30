@@ -212,6 +212,16 @@ _i18n.register("chat", {
     "js_error_prefix": {"uk": "Помилка: ", "en": "Error: ", "zh": "错误：", "hi": "त्रुटि: ",
                         "es": "Error: ", "fr": "Erreur : ", "ar": "خطأ: ", "pt": "Erro: ",
                         "de": "Fehler: ", "ja": "エラー: "},
+    "err_upstream": {"uk": "Помилка звернення до моделі. Спробуйте ще раз.",
+                     "en": "Could not reach the model. Please try again.",
+                     "zh": "无法连接模型，请重试。",
+                     "hi": "मॉडल से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।",
+                     "es": "No se pudo contactar el modelo. Inténtelo de nuevo.",
+                     "fr": "Impossible de joindre le modèle. Veuillez réessayer.",
+                     "ar": "تعذّر الاتصال بالنموذج. حاول مرة أخرى.",
+                     "pt": "Não foi possível contactar o modelo. Tente novamente.",
+                     "de": "Modell konnte nicht erreicht werden. Bitte versuchen Sie es erneut.",
+                     "ja": "モデルに接続できませんでした。もう一度お試しください。"},
     "th_temp": {"uk": "Temp", "en": "Temp", "zh": "温度", "hi": "ताप",
                 "es": "Temp", "fr": "Temp", "ar": "الحرارة", "pt": "Temp",
                 "de": "Temp", "ja": "温度"},
@@ -248,6 +258,11 @@ HISTORY_LIMIT = 200          # ліміт збережених розмов (н�
 MAX_MSGS = 120               # ліміт повідомлень в одному запиті/розмові
 MAX_CONTENT = 32000          # ліміт символів на повідомлення
 _LOCK = threading.Lock()
+
+# Машинний маркер помилки стріму: сирі технічні деталі (urlopen, WinError) йдуть
+# лише в аудит-лог, а у бульбашку чату фронт підставляє локалізований текст.
+_ERR_UPSTREAM = "upstream_unavailable"
+_ERR_LINE = (json.dumps({"error": _ERR_UPSTREAM}, ensure_ascii=False) + "\n").encode()
 
 _ROLES = {"system", "user", "assistant"}
 
@@ -467,7 +482,7 @@ def _chat_tab(req, presets, open_id):
                 who = tr("chat.you") if m["role"] == "user" else (conv.get("model") or tr("chat.assistant"))
                 msgs_html += _bubble(m["role"], m["content"], who)
     else:
-        msgs_html = f"<p class='mut'>{e(tr('chat.empty_start'))}</p>"
+        msgs_html = f"<p class='mut' id='chatph'>{e(tr('chat.empty_start'))}</p>"
 
     body = (head(tr("chat.page"), tr("chat.sub"))
             + (f"<div class='top-note'>{e(tr('chat.opened').format(title=conv['title']))} "
@@ -498,6 +513,7 @@ const T_BOT = __JS_BOT__;
 const T_SYS = __JS_SYS__;
 const T_PICK = __JS_PICK__;
 const T_ERR = __JS_ERR__;
+const T_UPSTREAM = __JS_UPSTREAM__;
 let msgs = __MSGS__.filter(m => m.role !== 'system').map(m => ({role: m.role, content: m.content}));
 const box = document.getElementById('chatbox');
 const inp = document.getElementById('msginp');
@@ -508,6 +524,8 @@ const titleinp = document.getElementById('title');
 const sysbox = document.getElementById('sysbox');
 
 function addMsg(role, text, who){
+  const ph = document.getElementById('chatph');
+  if(ph) ph.remove();
   const w = document.createElement('div');
   w.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
   const wh = document.createElement('div'); wh.className = 'who';
@@ -581,13 +599,18 @@ async function send(){
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if(!line) continue;
         let obj; try{ obj = JSON.parse(line); }catch(e){ continue; }
-        if(obj.error) throw new Error(String(obj.error));
+        if(obj.error){
+          if(obj.error === 'upstream_unavailable'){
+            const ue = new Error(T_UPSTREAM); ue.upstream = true; throw ue;
+          }
+          throw new Error(String(obj.error));
+        }
         const t = obj.message && obj.message.content ? obj.message.content : '';
         if(t){ full += t; td.textContent += t; box.scrollTop = box.scrollHeight; }
       }
     }
   }catch(ex){
-    td.textContent += (td.textContent ? '\n' : '') + T_ERR + ex.message;
+    td.textContent += (td.textContent ? '\n' : '') + (ex.upstream ? T_UPSTREAM : T_ERR + ex.message);
   }
   if(full){
     msgs.push({role: 'assistant', content: full});
@@ -619,7 +642,8 @@ def _chat_js_data(open_id, msgs):
     # видимі JS-повідомлення — перекладені (безпечний JSON -> валідні JS-рядки);
     # PRESETS/MSGS/промпти — користувацькі дані, НЕ перекладаються
     for name, key in (("YOU", "you"), ("BOT", "assistant"), ("SYS", "js_sys_label"),
-                      ("PICK", "js_pick_model"), ("ERR", "js_error_prefix")):
+                      ("PICK", "js_pick_model"), ("ERR", "js_error_prefix"),
+                      ("UPSTREAM", "err_upstream")):
         js = js.replace("__JS_" + name + "__", _js_json(_i18n.tr("chat." + key)))
     return js
 
@@ -653,18 +677,26 @@ async def chat_send(req: Request):
             with _urlopen(r, timeout=600) as resp:
                 for raw in resp:
                     line = raw.strip()
-                    if line:
-                        yield line + b"\n"
-                        try:  # фінальний рядок містить лічильники токенів
-                            _d = json.loads(line)
-                            if _d.get("done"):
-                                from app_usage import record_usage
-                                record_usage(model, int(_d.get("prompt_eval_count", 0)),
-                                             int(_d.get("eval_count", 0)))
-                        except Exception:
-                            pass
+                    if not line:
+                        continue
+                    try:  # фінальний рядок містить лічильники токенів
+                        _d = json.loads(line)
+                    except Exception:
+                        _d = None
+                    if isinstance(_d, dict) and _d.get("error"):
+                        # помилка від Ollama: детал — в аудит, у бульбашку — маркер
+                        audit("chat_upstream_error", str(_d["error"])[:300])
+                        yield _ERR_LINE
+                        continue
+                    yield line + b"\n"
+                    if isinstance(_d, dict) and _d.get("done"):
+                        from app_usage import record_usage
+                        record_usage(model, int(_d.get("prompt_eval_count", 0)),
+                                     int(_d.get("eval_count", 0)))
         except Exception as ex:
-            yield (json.dumps({"error": str(ex)[:300]}, ensure_ascii=False) + "\n").encode()
+            # транспортний збій: детал — в аудит, у бульбашку — маркер
+            audit("chat_send_error", str(ex)[:300])
+            yield _ERR_LINE
 
     return StreamingResponse(gen(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-cache"})

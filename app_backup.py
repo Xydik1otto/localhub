@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LocalHub v2 — резервні копії: tar.gz ~/localhub/data на диск даних, restore, cron."""
-import json, os, re, shutil, subprocess, tarfile, tempfile
+import json, os, re, shlex, shutil, subprocess, sys, tarfile, tempfile
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -10,13 +10,12 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 import i18n as _i18n
 from common import (DATA, HOME, IS_LINUX, IS_WINDOWS, audit, e, fmt_size, head,
-                    page, session_ok, set_ip)
+                    page, read_json_compat, session_ok, set_ip)
 
 # ---------- i18n: ключі модуля backup (реєстрація на рівні імпорту) ----------
 # uk-значення — дослівні рядки сторінки /backup; nav.backup вже у спільному i18n.py.
 # Навмисно НЕ мігрується (легітимні залишки для allowlist гейта): вбудований
-# шаблон WORKER_SRC (зовнішній скрипт backup_worker.py для cron, не UI панелі)
-# і err-рядок "tar не знайдено" з _make_backup, що споживається лише audit().
+# шаблон WORKER_SRC (зовнішній скрипт backup_worker.py для cron, не UI панелі).
 _i18n.register("backup", {
     "sched_hourly": {"uk": "Щогодини (на початку години)", "en": "Hourly (at the top of the hour)",
                      "zh": "每小时（整点时）", "hi": "हर घंटे (घंटे की शुरुआत पर)",
@@ -300,8 +299,6 @@ PRIMARY = Path("/media/user/DATA_HUB/localhub_backups")
 FALLBACK = HOME / "localhub_backups"
 NAME_RE = re.compile(r"^localhub-[0-9-]+\.tar\.gz$")
 CRON_MARKER = "# localhub-backup"
-CRON_CMD = ("~/localhub/venv/bin/python "
-            "~/localhub/backup_worker.py # localhub-backup")
 RESTORE_SKIP = {"auth.json", "audit.jsonl", "INITIAL_PASSWORD.txt"}
 
 SETTINGS_FILE = DATA / "backup_settings.json"
@@ -338,22 +335,35 @@ def _tar_bin():
 
 WORKER_SRC = r'''#!/usr/bin/env python3
 """LocalHub — автономний бекап-воркер (cron): tar data/ + чистка за keep днів."""
-import json, os, re, shutil, subprocess, time
+import json, os, re, shutil, subprocess, tarfile, time
 from datetime import datetime
 from pathlib import Path
 
 HOME = Path.home()
-DATA = HOME / "localhub" / "data"
+DATA = Path(os.environ.get("LOCALHUB_DATA_DIR") or HOME / "localhub" / "data")
 SETTINGS = DATA / "backup_settings.json"
 DEFAULT_DEST = "/media/user/DATA_HUB/localhub_backups"
 DEFAULT_KEEP = 14
+# B7: секрети не мають потрапляти в архів — auth.json (хеш пароля + HMAC-секрет
+# сесій) і INITIAL_PASSWORD.txt (відкритий початковий пароль). Після рестору
+# без auth.json панель сама згенерує нові (логіка першого запуску load_auth).
+SECRET_MEMBERS = ("localhub/data/auth.json",
+                  "localhub/data/INITIAL_PASSWORD.txt")
+EXCLUDES = ("--exclude=localhub/data/auth.json",
+            "--exclude=localhub/data/INITIAL_PASSWORD.txt")
 DEST_RE = re.compile(r"^[/\w .-]+$")
+WIN_DEST_RE = re.compile(r"^[A-Za-z]:[\\/][\w .\\/-]{0,200}$")
 
 
 def load_settings():
     s = {}
     try:
-        s = json.loads(SETTINGS.read_text())
+        raw = SETTINGS.read_bytes()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1251")
+        s = json.loads(text)
     except Exception:
         pass
     if not isinstance(s, dict):
@@ -362,7 +372,8 @@ def load_settings():
     if not isinstance(keep, int) or isinstance(keep, bool) or not 5 <= keep <= 90:
         keep = DEFAULT_KEEP
     dest = s.get("dest", DEFAULT_DEST)
-    if not isinstance(dest, str) or not DEST_RE.match(dest):
+    if not isinstance(dest, str) or not (DEST_RE.match(dest) or
+            (os.name == "nt" and WIN_DEST_RE.match(dest))):
         dest = DEFAULT_DEST
     return keep, dest
 
@@ -396,16 +407,23 @@ def main():
     out = d / name
     ok, err = False, ""
     tar = _tar_bin()
-    if tar:
-        r = subprocess.run([tar, "-czf", str(out), "-C", str(HOME), "localhub/data"],
+    if tar and DATA == HOME / "localhub" / "data":
+        r = subprocess.run([tar, "-czf", str(out), *EXCLUDES,
+                            "-C", str(HOME), "localhub/data"],
                            capture_output=True, text=True, timeout=900)
         ok = r.returncode == 0 and out.is_file() and out.stat().st_size > 0
         err = (r.stderr or "").strip()[:300]
     else:
-        # tar відсутній (напр., Windows без tar.exe) — фолбек make_archive (gztar = tar.gz)
+        # tar відсутній — фолбек tarfile з тим самим фільтром секретів
         try:
-            shutil.make_archive(str(out)[:-7], "gztar",
-                                root_dir=str(HOME), base_dir="localhub/data")
+            base = DATA
+            with tarfile.open(out, "w:gz") as tf:
+                if base.is_dir():
+                    for p in sorted(base.rglob("*")):
+                        rel = "localhub/data/" + p.relative_to(base).as_posix()
+                        if rel in SECRET_MEMBERS:
+                            continue
+                        tf.add(p, arcname=rel, recursive=False)
             ok = out.is_file() and out.stat().st_size > 0
         except Exception as ex:
             err = str(ex)[:300]
@@ -434,15 +452,19 @@ if __name__ == "__main__":
     main()
 '''
 
-WORKER_FILE = HOME / "localhub" / "backup_worker.py"
+WORKER_FILE = (HOME / "localhub" / "backup_worker.py"
+               if DATA == HOME / "localhub" / "data" else DATA / "backup_worker.py")
 
 
 def _ensure_worker():
     """Створюємо/оновлюємо backup_worker.py: читає backup_settings.json (keep, dest)."""
     try:
-        if not WORKER_FILE.exists() or "backup_settings.json" not in WORKER_FILE.read_text():
+        source = WORKER_SRC.replace(
+            'DATA = Path(os.environ.get("LOCALHUB_DATA_DIR") or HOME / "localhub" / "data")',
+            f'DATA = Path({str(DATA)!r})')
+        if not WORKER_FILE.exists() or WORKER_FILE.read_text(encoding="utf-8") != source:
             WORKER_FILE.parent.mkdir(parents=True, exist_ok=True)
-            WORKER_FILE.write_text(WORKER_SRC)
+            WORKER_FILE.write_text(source, encoding="utf-8")
     except OSError:
         pass
 
@@ -467,27 +489,62 @@ def _backup_dir() -> Path:
     return FALLBACK
 
 
+# ---------- секрети, які НІКОЛИ не потрапляють в архів (B7) ----------
+# data/auth.json = pbkdf2-хеш адмін-пароля + HMAC-секрет сесій;
+# data/INITIAL_PASSWORD.txt = відкритий початковий пароль. Архів складають
+# на спільний диск — ці два файли в ньому означають викрадення секретів.
+# Після рестору такого архіву перший же load_auth() відтворює початковий
+# стан: генерує нові auth.json і INITIAL_PASSWORD.txt (див. common.load_auth).
+_SECRET_MEMBERS = ("localhub/data/auth.json", "localhub/data/INITIAL_PASSWORD.txt")
+
+
+def _tar_secret_args() -> list:
+    """Аргументи --exclude для tar (однаково працюють для GNU tar і bsdtar)."""
+    return [f"--exclude={m}" for m in _SECRET_MEMBERS]
+
+
+def _py_tar_gz(home: Path, dest: Path, data_dir=None) -> None:
+    """Фолбек без зовнішнього tar: tarfile з тим самим фільтром секретів.
+    Імена членів — завжди з forward-slash (as_posix), як їх зберігає tar."""
+    base = Path(data_dir) if data_dir is not None else home / "localhub" / "data"
+    with tarfile.open(dest, "w:gz") as tf:
+        if not base.is_dir():
+            return
+        for p in sorted(base.rglob("*")):
+            rel = "localhub/data/" + p.relative_to(base).as_posix()
+            if rel in _SECRET_MEMBERS:
+                continue
+            tf.add(p, arcname=rel, recursive=False)
+
+
+def _build_backup_archive(home: Path, dest: Path, data_dir=None) -> tuple:
+    """Архів home/localhub/data -> dest (tar.gz) без секретних файлів; (ok, err)."""
+    tar = _tar_bin()
+    if tar and (data_dir is None or Path(data_dir) == home / "localhub" / "data"):
+        # tar є (Linux завжди, Windows 10+ має tar.exe у System32)
+        r = subprocess.run([tar, "-czf", str(dest), *_tar_secret_args(),
+                            "-C", str(home), "localhub/data"],
+                           capture_output=True, text=True, timeout=900)
+        ok = r.returncode == 0 and dest.is_file() and dest.stat().st_size > 0
+        return ok, ((r.stderr or "").strip() or "tar failed")[:120]
+    try:
+        _py_tar_gz(home, dest, data_dir)
+        ok = dest.is_file() and dest.stat().st_size > 0
+        return ok, "" if ok else "python tar failed"
+    except Exception as ex:
+        try:
+            dest.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False, str(ex)[:120]
+
+
 def _make_backup():
     d = _backup_dir()
     name = "localhub-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".tar.gz"
     dest = d / name
-    ok, err = False, ""
     try:
-        tar = _tar_bin()
-        if tar:
-            # tar є (Linux завжди, Windows 10+ має tar.exe у System32)
-            r = subprocess.run([tar, "-czf", str(dest), "-C", str(HOME), "localhub/data"],
-                               capture_output=True, text=True, timeout=900)
-            ok = r.returncode == 0 and dest.is_file() and dest.stat().st_size > 0
-            err = ((r.stderr or "").strip() or "tar failed")[:120]
-        elif IS_WINDOWS:
-            # фолбек без tar: make_archive з форматом gztar (це той самий tar.gz)
-            shutil.make_archive(str(dest)[:-7], "gztar",
-                                root_dir=HOME, base_dir="localhub/data")
-            ok = dest.is_file() and dest.stat().st_size > 0
-            err = "make_archive failed"
-        else:
-            err = "tar не знайдено"
+        ok, err = _build_backup_archive(HOME, dest, DATA)
     except Exception as ex:
         ok, err = False, str(ex)[:120]
     if not ok:
@@ -529,7 +586,7 @@ def _load_settings() -> dict:
     """backup_settings.json з валідацією та дефолтами: enabled, schedule, keep, dest."""
     s = {}
     try:
-        s = json.loads(SETTINGS_FILE.read_text())
+        s = json.loads(read_json_compat(SETTINGS_FILE))
     except Exception:
         s = {}
     if not isinstance(s, dict):
@@ -549,7 +606,7 @@ def _load_settings() -> dict:
 
 def _save_settings(s: dict) -> bool:
     try:
-        SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=1))
+        SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
         return True
     except OSError:
         return False
@@ -557,7 +614,7 @@ def _save_settings(s: dict) -> bool:
 
 def _cron_line(schedule: str) -> str:
     expr = SCHEDULES.get(schedule, SCHEDULES[DEFAULT_SCHEDULE])[0]
-    return f"{expr} {CRON_CMD}"
+    return f"{expr} {shlex.quote(sys.executable)} {shlex.quote(str(WORKER_FILE))} {CRON_MARKER}"
 
 
 # ---------- cron ----------

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """LocalHub v2 — PWA: manifest.webmanifest, іконки, service worker, сторінка встановлення.
 
-Панель працює по http (БЕЗ HTTPS) у локальній мережі. Без HTTPS:
-  - manifest, іконки, theme-color і standalone-режим ПРАЦЮЮТЬ (Chrome/Android,
-    частково iOS через «На головний екран»);
-  - service worker браузер активує ЛИШЕ в безпечному контексті, тому JS-реєстрація
-    на сторінці /pwa захищена перевіркою location.protocol === 'https:' —
-    по http вона тихо пропускається, без помилок у консолі;
+Панель працює по http у локальній мережі. Можливості залежать від контексту:
+  - manifest, іконки, theme-color і standalone-режим ПРАЦЮЮТЬ і по http
+    (Chrome/Android, частково iOS через «На головний екран»);
+  - service worker браузер активує ЛИШЕ в безпечному контексті (https або
+    localhost), тому JS-реєстрація на сторінці /pwa захищена перевіркою
+    location.protocol === 'https:' або hostname localhost/127.0.0.1 —
+    по звичайному http у LAN вона тихо пропускається, без помилок у консолі;
   - web push через власний сервер (VAPID) не використовується: сповіщення
     приходять через ntfy-канал (розділ «Хаб сповіщень»), який шле push
     на телефон без свого сервера.
@@ -24,9 +25,10 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 
 from common import DATA, e, head, page, session_ok, set_ip
 
-# i18n: ключі модуля PWA. uk-значення — дослівні рядки сторінки /pwa
-# (manifest.webmanifest, іконки, service worker і технічні JSON-поля
-#  не перекладаються: це машинні поля, а не інтерфейс панелі).
+# i18n: ключі модуля PWA. uk-значення — дослівні рядки сторінки /pwa.
+# manifest.webmanifest локалізується під поточну мову (data/lang.json):
+# name/short_name/description — ключі pwa.mf_*; іконки та service worker —
+# машинні поля, їх не перекладаємо.
 _i18n.register("pwa", {
     "title":           {"uk": "PWA — встановлення", "en": "PWA — install", "zh": "PWA — 安装", "hi": "PWA — इंस्टॉलेशन", "es": "PWA — instalación", "fr": "PWA — installation", "ar": "PWA — التثبيت", "pt": "PWA — instalação", "de": "PWA — Installation", "ja": "PWA — インストール"},
     "sub":             {"uk": "Встановлення панелі як застосунку на телефон або комп'ютер", "en": "Install the panel as an app on a phone or computer", "zh": "将面板安装为手机或电脑上的应用", "hi": "पैनल को फ़ोन या कंप्यूटर पर ऐप के रूप में इंस्टॉल करें", "es": "Instalar el panel como aplicación en el teléfono o el ordenador", "fr": "Installer le panneau comme application sur téléphone ou ordinateur", "ar": "تثبيت اللوحة كتطبيق على الهاتف أو الحاسوب", "pt": "Instalar o painel como aplicativo no celular ou computador", "de": "Panel als App auf dem Telefon oder Computer installieren", "ja": "パネルをスマホやパソコンにアプリとしてインストール"},
@@ -40,12 +42,16 @@ _i18n.register("pwa", {
     "android_hint":    {"uk": "меню -> «Встановити застосунок» (або «Додати на головний екран»).", "en": "menu -> \u201cInstall app\u201d (or \u201cAdd to Home Screen\u201d).", "zh": "菜单 -> “安装应用”（或“添加到主屏幕”）。", "hi": "मेनू -> “ऐप इंस्टॉल करें” (या “होम स्क्रीन पर जोड़ें”)।", "es": "menú -> «Instalar aplicación» (o «Añadir a la pantalla de inicio»).", "fr": "menu -> « Installer l'application » (ou « Ajouter à l'écran d'accueil »).", "ar": "القائمة -> «تثبيت التطبيق» (أو «إضافة إلى الشاشة الرئيسية»).", "pt": "menu -> «Instalar aplicativo» (ou «Adicionar à tela de início»).", "de": "Menü -> „App installieren“ (oder „Zum Home-Bildschirm hinzufügen“).", "ja": "メニュー -> 「アプリをインストール」（または「ホーム画面に追加」）。"},
     "https_ok_b":      {"uk": "Працює без HTTPS:", "en": "Works without HTTPS:", "zh": "无需 HTTPS 即可工作：", "hi": "HTTPS के बिना काम करता है:", "es": "Funciona sin HTTPS:", "fr": "Fonctionne sans HTTPS :", "ar": "يعمل بدون HTTPS:", "pt": "Funciona sem HTTPS:", "de": "Funktioniert ohne HTTPS:", "ja": "HTTPS なしで動作："},
     "https_ok_hint":   {"uk": "іконка, назва, колір теми і standalone-режим — панель відкривається окремим вікном без адресного рядка.", "en": "icon, name, theme color and standalone mode — the panel opens in its own window without the address bar.", "zh": "图标、名称、主题色和独立模式——面板以不带地址栏的独立窗口打开。", "hi": "आइकन, नाम, थीम रंग और स्टैंडअलोन मोड — पैनल एड्रेस बार के बिना अलग विंडो में खुलता है।", "es": "icono, nombre, color del tema y modo standalone — el panel se abre en una ventana propia sin barra de direcciones.", "fr": "icône, nom, couleur du thème et mode standalone — le panneau s'ouvre dans sa propre fenêtre sans barre d'adresse.", "ar": "الأيقونة والاسم ولون السمة ووضع standalone — تُفتح اللوحة في نافذة مستقلة دون شريط العنوان.", "pt": "ícone, nome, cor do tema e modo standalone — o painel abre em janela própria sem barra de endereço.", "de": "Symbol, Name, Theme-Farbe und Standalone-Modus — das Panel öffnet sich in einem eigenen Fenster ohne Adressleiste.", "ja": "アイコン、名前、テーマカラー、スタンドアロンモード — パネルはアドレスバーなしの独立したウィンドウで開きます。"},
-    "https_no_b":      {"uk": "Не працює без HTTPS:", "en": "Doesn't work without HTTPS:", "zh": "无 HTTPS 时不可用：", "hi": "HTTPS के बिना काम नहीं करता:", "es": "No funciona sin HTTPS:", "fr": "Ne fonctionne pas sans HTTPS :", "ar": "لا يعمل بدون HTTPS:", "pt": "Não funciona sem HTTPS:", "de": "Funktioniert nicht ohne HTTPS:", "ja": "HTTPS なしでは動作しない："},
-    "https_no_hint":   {"uk": "офлайн-режим і web push — service worker активується лише в безпечному контексті; реєстрація виконується тільки якщо сторінка відкрита по https, інакше тихо пропускається (без помилок у консолі).", "en": "offline mode and web push — the service worker activates only in a secure context; registration runs only if the page is opened over https, otherwise it is silently skipped (no console errors).", "zh": "离线模式和 web push——service worker 仅在安全上下文中激活；只有页面通过 https 打开时才注册，否则静默跳过（控制台无报错）。", "hi": "ऑफ़लाइन मोड और web push — service worker केवल सुरक्षित संदर्भ में सक्रिय होता है; पंजीकरण केवल तब होता है जब पेज https पर खुले, अन्यथा चुपचाप छोड़ दिया जाता है (कंसोल में कोई त्रुटि नहीं)।", "es": "modo sin conexión y web push — el service worker se activa solo en contexto seguro; el registro se ejecuta únicamente si la página se abre por https, de lo contrario se omite silenciosamente (sin errores en la consola).", "fr": "mode hors ligne et web push — le service worker ne s'active que dans un contexte sécurisé ; l'enregistrement n'a lieu que si la page est ouverte en https, sinon il est ignoré silencieusement (aucune erreur console).", "ar": "وضع عدم الاتصال و web push — يُفعَّل service worker في السياق الآمن فقط؛ يتم التسجيل فقط إذا فُتحت الصفحة عبر https، وإلا يُتجاهل بصمت (بدون أخطاء في وحدة التحكم).", "pt": "modo offline e web push — o service worker é ativado apenas em contexto seguro; o registro ocorre somente se a página for aberta via https, caso contrário é silenciosamente ignorado (sem erros no console).", "de": "Offline-Modus und Web-Push — der Service Worker aktiviert nur in einem sicheren Kontext; die Registrierung läuft nur, wenn die Seite über https geöffnet ist, andernfalls wird sie still übersprungen (ohne Konsolenfehler).", "ja": "オフラインモードと web push — service worker は安全なコンテキストでのみ有効になります。登録はページが https で開かれた場合にのみ実行され、それ以外は静かにスキップされます（コンソールにエラーは出ません）。"},
+    "https_no_b":      {"uk": "Потребує https або localhost:", "en": "Requires https or localhost:", "zh": "需要 https 或 localhost：", "hi": "https या localhost ज़रूरी है:", "es": "Requiere https o localhost:", "fr": "Nécessite https ou localhost :", "ar": "يتطلب https أو localhost:", "pt": "Requer https ou localhost:", "de": "Benötigt https oder localhost:", "ja": "https または localhost が必要："},
+    "https_no_hint":   {"uk": "офлайн-режим і web push — service worker активується лише в безпечному контексті: сторінка має бути відкрита по https або на localhost; у локальній мережі по звичайному http він не працює, реєстрація тихо пропускається (без помилок у консолі).", "en": "offline mode and web push — the service worker only runs in a secure context: the page must be opened over https or on localhost; on plain http in the local network it does not work, registration is silently skipped (no console errors).", "zh": "离线模式和 web push——service worker 仅在安全上下文中运行：页面必须通过 https 或在 localhost 上打开；本地网络中的普通 http 下它不可用，注册会被静默跳过（控制台无报错）。", "hi": "ऑफ़लाइन मोड और web push — service worker केवल सुरक्षित संदर्भ में चलता है: पेज https पर या localhost पर खुला होना चाहिए; स्थानीय नेटवर्क में साधारण http पर यह काम नहीं करता, पंजीकरण चुपचाप छोड़ दिया जाता है (कंसोल में कोई त्रुटि नहीं)।", "es": "modo sin conexión y web push — el service worker solo funciona en contexto seguro: la página debe abrirse por https o en localhost; por http normal en la red local no funciona, el registro se omite silenciosamente (sin errores en la consola).", "fr": "mode hors ligne et web push — le service worker ne fonctionne que dans un contexte sécurisé : la page doit être ouverte en https ou sur localhost ; en http simple sur le réseau local il ne fonctionne pas, l'enregistrement est ignoré silencieusement (aucune erreur console).", "ar": "وضع عدم الاتصال و web push — يعمل service worker في السياق الآمن فقط: يجب فتح الصفحة عبر https أو على localhost؛ عبر http العادي في الشبكة المحلية لا يعمل، ويُتجاهل التسجيل بصمت (بدون أخطاء في وحدة التحكم).", "pt": "modo offline e web push — o service worker só funciona em contexto seguro: a página deve ser aberta por https ou em localhost; por http comum na rede local não funciona, o registro é silenciosamente ignorado (sem erros no console).", "de": "Offline-Modus und Web-Push — der Service Worker läuft nur in einem sicheren Kontext: die Seite muss über https oder auf localhost geöffnet sein; über einfaches http im lokalen Netz funktioniert er nicht, die Registrierung wird still übersprungen (ohne Konsolenfehler).", "ja": "オフラインモードと web push — service worker は安全なコンテキストでのみ動作します。ページは https または localhost で開く必要があります。ローカルネットワークの通常の http では動作せず、登録は静かにスキップされます（コンソールにエラーは出ません）。"},
     "notify_b":        {"uk": "Сповіщення:", "en": "Notifications:", "zh": "通知：", "hi": "सूचनाएँ:", "es": "Notificaciones:", "fr": "Notifications :", "ar": "الإشعارات:", "pt": "Notificações:", "de": "Benachrichtigungen:", "ja": "通知："},
     "notify_pre":      {"uk": "приходять через ntfy-канал (розділ ", "en": "arrive via the ntfy channel (section ", "zh": "通过 ntfy 频道发送（章节 ", "hi": "ntfy चैनल से आती हैं (खंड ", "es": "llegan a través del canal ntfy (sección ", "fr": "arrivent via le canal ntfy (section ", "ar": "تصل عبر قناة ntfy (القسم ", "pt": "chegam pelo canal ntfy (seção ", "de": "kommen über den ntfy-Kanal (Abschnitt ", "ja": "ntfy チャネル経由で届きます（セクション "},
     "notify_post":     {"uk": ") — ntfy шле push на телефон без власного push-сервера.", "en": ") — ntfy sends push to the phone without its own push server.", "zh": "）——ntfy 无需自建推送服务器即可向手机推送。", "hi": ") — ntfy बिना अपने push सर्वर के फ़ोन पर push भेजता है।", "es": ") — ntfy envía push al teléfono sin servidor push propio.", "fr": ") — ntfy envoie un push au téléphone sans serveur push dédié.", "ar": ") — يرسل ntfy إشعارات push إلى الهاتف دون خادم push خاص.", "pt": ") — o ntfy envia push para o celular sem servidor push próprio.", "de": ") — ntfy sendet Push aufs Telefon ohne eigenen Push-Server.", "ja": "）— ntfy は専用の push サーバーなしでスマホへプッシュ通知を送ります。"},
     "installed":       {"uk": "Застосунок уже встановлено.", "en": "App is already installed.", "zh": "应用已安装。", "hi": "ऐप पहले से इंस्टॉल है।", "es": "La aplicación ya está instalada.", "fr": "L'application est déjà installée.", "ar": "التطبيق مثبّت بالفعل.", "pt": "O aplicativo já está instalado.", "de": "App ist bereits installiert.", "ja": "アプリはすでにインストールされています。"},
+    # manifest.webmanifest: локалізується під поточну мову (uk — дослівно старий hardcoded-рядок)
+    "mf_name":         {"uk": "LocalHub", "en": "LocalHub", "zh": "LocalHub", "hi": "LocalHub", "es": "LocalHub", "fr": "LocalHub", "ar": "LocalHub", "pt": "LocalHub", "de": "LocalHub", "ja": "LocalHub"},
+    "mf_short":        {"uk": "LocalHub", "en": "LocalHub", "zh": "LocalHub", "hi": "LocalHub", "es": "LocalHub", "fr": "LocalHub", "ar": "LocalHub", "pt": "LocalHub", "de": "LocalHub", "ja": "LocalHub"},
+    "mf_desc":         {"uk": "Домашня панель керування сервером (LAN)", "en": "Home server control panel (LAN)", "zh": "家庭服务器控制面板（局域网）", "hi": "होम सर्वर नियंत्रण पैनल (LAN)", "es": "Panel de control del servidor doméstico (LAN)", "fr": "Panneau de contrôle du serveur domestique (LAN)", "ar": "لوحة التحكم بالخادم المنزلي (الشبكة المحلية)", "pt": "Painel de controle do servidor doméstico (LAN)", "de": "Kontrollpanel für den Heimserver (LAN)", "ja": "ホームサーバー管理パネル（LAN）"},
 })
 
 router = APIRouter()
@@ -105,18 +111,20 @@ _ensure_icons()
 # ---------- маршрути без auth (іконки/manifest/sw не містять секретів) ----------
 @router.get("/manifest.webmanifest")
 def manifest():
+    # manifest без auth: мова — поточний рантайм-стан панелі (data/lang.json)
+    lang = _i18n._user_lang()
     return JSONResponse({
-        "name": "LocalHub",
-        "short_name": "LocalHub",
-        "description": "Домашня панель керування сервером (LAN)",
+        "name": _i18n.tr("pwa.mf_name", lang),
+        "short_name": _i18n.tr("pwa.mf_short", lang),
+        "description": _i18n.tr("pwa.mf_desc", lang),
         "id": "/",
         "start_url": "/",
         "scope": "/",
         "display": "standalone",
         "background_color": "#15181c",
         "theme_color": "#15181c",
-        "lang": "uk",
-        "langs": ["uk", "en"],
+        "lang": lang,
+        "langs": list(_i18n.SUPPORTED),
         "icons": [
             {"src": "/pwa/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
             {"src": "/pwa/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
@@ -151,15 +159,18 @@ def font_file(fname: str):
 
 # service worker: чому мінімальний — див. коментар всередині.
 _SW_JS = """/* LocalHub service worker — НАВМИСНО мінімальний.
-   Панель працює по http (без HTTPS) у локальній мережі, а service worker
-   браузери активують лише в безпечному контексті — тобто по http цей файл
-   ніколи не виконається; сторінка /pwa реєструє його тільки за https:
-     if ('serviceWorker' in navigator && location.protocol === 'https:')
+   Панель працює по http у локальній мережі, а service worker браузери
+   активують лише в безпечному контексті (https або localhost) — по звичайному
+   http LAN цей файл ніколи не виконається; сторінка /pwa реєструє його саме
+   за цією умовою:
+     if ('serviceWorker' in navigator && (location.protocol === 'https:' ||
+         location.hostname === 'localhost' || location.hostname === '127.0.0.1'))
    Тому мінімум функцій: cache-first лише для дрібної статики (CSS, іконки,
    manifest), network-only для всього іншого — API, сторінки та телеметрію
    ніколи не віддаємо з кеша (застарілі дані панелі керування небезпечні).
-   Офлайн-режим і web push без HTTPS недоступні; сповіщення йдуть через
-   ntfy-канал (розділ «Хаб сповіщень») — push на телефон без власного сервера. */
+   Офлайн-режим і web push по звичайному http у LAN недоступні; сповіщення
+   йдуть через ntfy-канал (розділ «Хаб сповіщень») — push на телефон без
+   власного сервера. */
 const CACHE = 'localhub-static-v1';
 const STATIC = ['/manifest.webmanifest', '/pwa/icon-192.png', '/pwa/icon-512.png'];
 
@@ -224,9 +235,10 @@ _INSTALL_JS = """<script>
       btn.style.display = 'none';
     });
   });
-  // Service worker реєструємо ТІЛЬКИ за https: панель працює по http,
-  // де браузер SW все одно не активує — перевірка прибирає консольні помилки.
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // Service worker реєструємо лише в безпечному контексті (браузери вважають
+  // безпечними https і localhost; по звичайному http у LAN SW не активується
+  // взагалі) — перевірка лише прибирає консольні помилки.
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('/sw.js').catch(function () {});
   }
 })();

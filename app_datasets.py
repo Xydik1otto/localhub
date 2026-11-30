@@ -2,7 +2,8 @@
 """LocalHub v2 — хаб датасетів: завантаження за посиланням (HuggingFace,
 GitHub, прямий файл), зразки через datasets-server, нотатки й теги,
 сортування та фільтри, автоматичний пошук нових датасетів."""
-import json, re, shutil, tarfile, tempfile, threading, time, urllib.parse
+import base64, hmac, ipaddress, json, re, shutil, socket, tarfile, tempfile, threading, time
+import urllib.parse, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request as _Req, urlopen as _urlopen
@@ -10,8 +11,8 @@ from urllib.request import Request as _Req, urlopen as _urlopen
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from common import (DATA, DATASETS_DIR, audit, e, head, page, read_json_compat,
-                                                session_ok, set_ip)
+from common import (DATA, DATASETS_DIR, audit, e, head, load_auth, page,
+                    read_json_compat, session_ok, set_ip, sign)
 from app_models import dataset_examples
 
 import i18n as _i18n
@@ -303,6 +304,26 @@ _i18n.register("datasets", {
                       "pt": "Rede/HF indisponível — tenta mais tarde.",
                       "de": "Netzwerk/HF nicht erreichbar — versuch es später.",
                       "ja": "ネットワーク/HF に接続できません — 後でもう一度。"},
+    "err_ssrf":      {"uk": "Цю адресу завантажувати не можна: приватна мережа або службова ціль.",
+                      "en": "Downloading this address is not allowed: private network or internal target.",
+                      "zh": "不允许下载此地址：私有网络或内部目标。",
+                      "hi": "इस पते को डाउनलोड करने की अनुमति नहीं है: निजी नेटवर्क या आंतरिक लक्ष्य।",
+                      "es": "No se permite descargar esta dirección: red privada o destino interno.",
+                      "fr": "Le téléchargement de cette adresse est interdit : réseau privé ou cible interne.",
+                      "ar": "تنزيل هذا العنوان غير مسموح به: شبكة خاصة أو هدف داخلي.",
+                      "pt": "Não é permitido descarregar este endereço: rede privada ou destino interno.",
+                      "de": "Das Herunterladen dieser Adresse ist nicht erlaubt: privates Netzwerk oder interne Zieladresse.",
+                      "ja": "このアドレスのダウンロードは許可されていません：プライベートネットワークまたは内部ターゲットです。"},
+    "err_space":     {"uk": "Недостатньо вільного місця на диску для вибраних файлів.",
+                      "en": "Not enough free disk space for the selected files.",
+                      "zh": "磁盘剩余空间不足以存放所选文件。",
+                      "hi": "चयनित फ़ाइलों के लिए डिस्क पर पर्याप्त खाली जगह नहीं है।",
+                      "es": "No hay suficiente espacio libre en disco para los archivos seleccionados.",
+                      "fr": "Espace disque libre insuffisant pour les fichiers sélectionnés.",
+                      "ar": "لا توجد مساحة فارغة كافية على القرص للملفات المحددة.",
+                      "pt": "Não há espaço livre suficiente no disco para os ficheiros selecionados.",
+                      "de": "Nicht genug freier Festplattenspeicher für die ausgewählten Dateien.",
+                      "ja": "選択したファイル用のディスクの空き容量が足りません。"},
     "h2_found":      {"uk": "Знайдені датасети", "en": "Found datasets", "zh": "找到的数据集",
                       "hi": "मिले हुए डेटासेट", "es": "Datasets encontrados",
                       "fr": "Datasets trouvés", "ar": "مجموعات البيانات الموجودة",
@@ -977,11 +998,20 @@ def _job_progress(jid, done, total=None, file=""):
             j["file"] = file
 
 
-def _download_to(url, dest, jid, cap, known_total=None, base=0, total_known=None):
-    """Потокове завантаження з урахуванням ліміту і скасування. Повертає байтів."""
+def _download_to(url, dest, jid, cap, known_total=None, base=0, total_known=None,
+                 priv_ok=None):
+    """Потокове завантаження з урахуванням ліміту і скасування. Повертає байтів.
+
+    priv_ok=False (гостьові завантаження) — кожен хоп редиректу проходить
+    SSRF-перевірку через guarded-opener; None/True — поведінка як раніше
+    (адмін або внутрішні завантаження HF/GitHub з фіксованими хостами).
+    """
     req = _Req(url, headers=UA)
     got = 0
-    with _urlopen(req, timeout=90) as r, dest.open("wb") as f:
+    opener = _build_guarded_opener(False) if priv_ok is False else None
+    ctx = (opener.open(req, timeout=90) if opener is not None
+           else _urlopen(req, timeout=90))
+    with ctx as r, dest.open("wb") as f:
         cdisp = r.headers.get("Content-Length")
         total = int(cdisp) if cdisp and cdisp.isdigit() else (known_total or 0)
         while True:
@@ -1043,14 +1073,23 @@ def _rows_sample_worker(jid, repo, cfg, split, limit, dest):
 
 
 # --- HF: завантаження файлів (вибраних або всіх) ---
+def _hf_known_sizes(repo, rels, jid=None):
+    """Розміри вибраних файлів з API HF (0 — невідомо); [(шлях, розмір), ...].
+
+    Спільна логіка для воркера (прогрес/ліміт) і хендлера старту (перевірка
+    вільного місця під СУМУ вибору до запуску джоба).
+    """
+    sizes = []
+    for rel in rels:
+        sizes.append((rel, _hf_size(repo, rel)))
+        if jid and _cancelled(jid):
+            raise InterruptedError(_i18n.tr("datasets.cancelled_user"))
+    return sizes
+
+
 def _hf_files_worker(jid, repo, rels, cap, base_dir):
     try:
-        total_known = 0
-        sizes = []
-        for rel in rels:
-            sizes.append((rel, _hf_size(repo, rel)))
-            if _cancelled(jid):
-                raise InterruptedError(_i18n.tr("datasets.cancelled_user"))
+        sizes = _hf_known_sizes(repo, rels, jid=jid)
         total_known = sum(s for _r, s in sizes if s)
         if cap and total_known > cap:
             raise ValueError(_i18n.tr("datasets.msg_cap_selected").format(
@@ -1165,10 +1204,12 @@ def _gh_worker(jid, url, cap):
 
 
 # --- прямий файл ---
-def _url_worker(jid, url, fname, cap):
+def _url_worker(jid, url, fname, cap, priv_ok=True):
     try:
+        if not priv_ok and _ssrf_check_url(url, False):
+            raise ValueError(_i18n.tr("datasets.err_ssrf"))
         dest = DATASETS_DIR / fname
-        got = _download_to(url, dest, jid, cap)
+        got = _download_to(url, dest, jid, cap, priv_ok=priv_ok)
         n = 0
         if dest.suffix == ".jsonl":
             try:
@@ -1188,6 +1229,93 @@ def _url_worker(jid, url, fname, cap):
         (DATASETS_DIR / fname).unlink(missing_ok=True)
         audit("dataset_url_err", f"{url}: {str(ex)[:200]}")
         _job_finish(jid, "error", str(ex)[:300])
+
+
+# ---------- SSRF-захист прямого завантаження ----------
+# Модель доступу: url-start закритий session_ok, яка пропускає і повну сесію
+# (lh_session), і гостя (lh_guest), якщо адмін видав йому розділ /datasets.
+# Тому для гостьових сесій адреса перевіряється: схема лише http/https,
+# а приватні/службові цілі (RFC1918, loopback, link-local incl. 169.254.169.254,
+# ULA fc00::/7, IPv4-mapped IPv6) заборонені, включно з усіма хопами редиректів.
+# Адмінська сесія (lh_session) імпортує з власного LAN — це легітимний сценарій,
+# перевірка адрес до неї не застосовується. Відсутність куки тут недосяжна у
+# проді (session_ok вимагає підписаний токен), фолбек "admin" — сумісність
+# з тестами, де session_ok патчиться без кук.
+def _session_role(req):
+    """'guest' для гостьової куки lh_guest, 'admin' для повної сесії lh_session.
+
+    Пріоритет кук той самий, що у session_ok (спочатку lh_session): якщо
+    session_ok пропустила запит, вибрана нею вже верифікована, тому тут
+    підпис перевіряється ще раз власними ногами, без довіри до стану вище.
+    """
+    for cname in ("lh_session", "lh_guest"):
+        tok = req.cookies.get(cname, "")
+        if not tok or "." not in tok:
+            continue
+        payload, sig = tok.rsplit(".", 1)
+        try:
+            a = load_auth()
+            if not hmac.compare_digest(sign(payload, a["secret"]), sig):
+                continue
+            d = json.loads(base64.urlsafe_b64decode(payload))
+        except Exception:
+            continue
+        if cname == "lh_guest" or d.get("role") == "guest":
+            return "guest"
+        return "admin"
+    return "admin"
+
+
+def _ssrf_check_url(url, priv_ok):
+    """None — URL дозволено; 'name' — некоректна схема; 'ssrf' — приватна ціль."""
+    try:
+        p = urllib.parse.urlparse(url)
+        host = p.hostname  # .hostname/.port кидають ValueError на кривих IPv6
+    except ValueError:
+        return "name"
+    if p.scheme not in ("http", "https") or not host:
+        return "name"
+    if priv_ok:
+        return None
+    addrs = []
+    try:
+        ipaddress.ip_address(host)
+        addrs.append(host)  # літеральна IP-адреса — DNS не потрібен
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except OSError:
+            return "ssrf"  # не резолвиться — не пускаємо (fail-closed)
+        addrs.extend(sa[0] for _f, _t, _pr, _cn, sa in infos)
+    for a in addrs:
+        try:
+            ip = ipaddress.ip_address(a)
+        except ValueError:
+            return "ssrf"
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        if not (ip.is_global and not ip.is_private and not ip.is_loopback
+                and not ip.is_link_local and not ip.is_unspecified
+                and not ip.is_multicast and not ip.is_reserved):
+            return "ssrf"
+    return None
+
+
+class _SSRFRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Редиректи гостьових завантажень: КОЖЕН новий URL проходить перевірку знову."""
+
+    def __init__(self, priv_ok=False):
+        self.priv_ok = bool(priv_ok)
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if _ssrf_check_url(newurl, self.priv_ok):
+            raise ValueError(_i18n.tr("datasets.err_ssrf"))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _build_guarded_opener(priv_ok=False):
+    """Opener, у якому HTTPRedirectHandler замінений на перевіряючий підклас."""
+    return urllib.request.build_opener(_SSRFRedirectHandler(priv_ok))
 
 
 # ---------- пошук ----------
@@ -1435,7 +1563,9 @@ def datasets_page(req: Request, q: str = "", tag: str = "",
     err_note = {"size": f"<span class='err'>{e(tr('datasets.err_size'))}</span>",
                 "empty": f"<span class='err'>{e(tr('datasets.err_empty'))}</span>",
                 "name": f"<span class='err'>{e(tr('datasets.err_name'))}</span>",
-                "net": f"<span class='err'>{e(tr('datasets.err_net'))}</span>"}.get(err, "")
+                "net": f"<span class='err'>{e(tr('datasets.err_net'))}</span>",
+                "ssrf": f"<span class='err'>{e(tr('datasets.err_ssrf'))}</span>",
+                "space": f"<span class='err'>{e(tr('datasets.err_space'))}</span>"}.get(err, "")
     reset_badge = f"<a class=badge href=\"/datasets\">{e(tr('ui.reset'))}</a>" if (q or tag) else ""
     tags_empty = ("<span class='mut' style='font-size:12px'>"
                   + e(tr("datasets.no_tags")) + "</span>")
@@ -1518,6 +1648,15 @@ async def datasets_meta(req: Request, name: str = Form(""), tags: str = Form("")
     return RedirectResponse("/datasets", 303)
 
 
+# інлайн-CSS карток пошуку: на вузьких екранах картка має стискатися до ширини
+# рядка, а довгі ідентифікатори (org/name) — переноситися, не роздуваючи сторінку
+_DS_CARD_CSS = """
+<style>
+.dscard{min-width:0;max-width:100%;overflow-wrap:anywhere}
+@media(min-width:481px){.dscard{min-width:min(340px,100%)}}
+</style>"""
+
+
 @router.get("/datasets/search", response_class=HTMLResponse)
 def datasets_search(req: Request, q: str = "", preset: str = ""):
     if not session_ok(req):
@@ -1569,7 +1708,7 @@ def datasets_search(req: Request, q: str = "", preset: str = ""):
         dl = f"{r['downloads']:,}".replace(",", " ")
         gate = "<span class='badge warn'>gated</span>" if r.get("gated") else ""
         tasks = " ".join(f"<span class='badge ok'>{e(t)}</span>" for t in r.get("tasks", []))
-        cards += (f"<div class='card stat' style='min-width:min(340px,100%)'>"
+        cards += (f"<div class='card stat dscard'>"
                   f"<b>{e(r['id'])}</b> {gate}"
                   f"<div class='mut' style='font-size:12px'>{tr('datasets.card_hf_meta').format(dl=dl, likes=r['likes'], date=e(r['modified']))}"
                   + (tr("datasets.card_trend").format(n=r['trend']) if r['trend'] else "")
@@ -1580,7 +1719,7 @@ def datasets_search(req: Request, q: str = "", preset: str = ""):
                   f"<div style='margin-top:8px'><a class='badge ok' href='/datasets/hf?repo={e(r['id'])}'>{e(tr('datasets.review_download'))}</a></div></div>")
     gcards = ""
     for r in gh:
-        gcards += (f"<div class='card stat' style='min-width:min(340px,100%)'><b>{e(r['full'])}</b>"
+        gcards += (f"<div class='card stat dscard'><b>{e(r['full'])}</b>"
                    f"<div class='mut' style='font-size:12px'>{tr('datasets.card_gh_meta').format(stars=r['stars'], lang=e(r['lang']), date=e(r['pushed']))}</div>"
                    f"<p style='font-size:12.5px;margin:6px 0'>{e(r['desc'])}</p>"
                    f"<form method='post' action='/datasets/gh-start'>"
@@ -1591,6 +1730,7 @@ def datasets_search(req: Request, q: str = "", preset: str = ""):
         cards = "<p class='err'>" + e(tr("datasets.search_empty").format(note=note)) + "</p>"
     body = f"""
 {head(titles, e(tr('datasets.search_sub')))}
+{_DS_CARD_CSS}
 <div class='card' style='margin-bottom:10px'>
 <form method='get' action='/datasets/search' style='display:flex;gap:8px;flex-wrap:wrap'>
 <input name='q' value='{e(q)}' placeholder='{e(tr('datasets.ph_query'))}' style='flex:1;min-width:220px'>
@@ -1702,6 +1842,26 @@ def datasets_hf(req: Request, repo: str = "", path: str = ""):
     return page(tr("datasets.page_overview"), body, active="/datasets")
 
 
+def _space_guard(repo, total, cap, free):
+    """Перевірка вільного місця під СУМУ вибраних файлів, а не ліміт одного.
+
+    Запас — як для одиночного файлу: одиночна перевірка пропускає розмір до
+    cap (free < cap => reject), тому пакету, крім відомої суми, лишається той
+    самий запас cap. Сума невідома (0) або диск непрочитаний — не блокуємо
+    (стара поведінка), але пишемо warning в audit.
+    """
+    if total <= 0 or free is None:
+        audit("dataset_space_unknown",
+              f"{repo}: сума розмірів невідома, перевірку місця пропущено")
+        return None
+    if free >= total + cap:
+        return None
+    audit("dataset_start_reject",
+          f"{repo}: сума {_fmt_gb(total)} + запас {_fmt_gb(cap)} "
+          f"понад вільне {_fmt_gb(free)}")
+    return RedirectResponse("/datasets?err=space", 303)
+
+
 @router.post("/datasets/hf-start")
 async def datasets_hf_start(req: Request, repo: str = Form(""), mode: str = Form(""),
                             cfg_split: str = Form("default|train"), limit: int = Form(1000),
@@ -1716,13 +1876,14 @@ async def datasets_hf_start(req: Request, repo: str = Form(""), mode: str = Form
     gb = cap_gb if (mode != "files" or which == "mask") else cap_gb2
     cap = min(max(gb, 1), 200) * 2**30
     safe = _safe_stem(repo.replace("/", "__"), 80)
+    free = None
     try:
         free = shutil.disk_usage(DATASETS_DIR).free
-        if free < cap and mode != "sample":
-            audit("dataset_start_reject", f"{repo}: мало місця ({_fmt_gb(free)})")
-            return RedirectResponse("/datasets?err=size", 303)
     except Exception:
         pass
+    if free is not None and free < cap and mode != "sample":
+        audit("dataset_start_reject", f"{repo}: мало місця ({_fmt_gb(free)})")
+        return RedirectResponse("/datasets?err=size", 303)
     if mode == "sample":
         cfg, _, split = cfg_split.partition("|")
         cfg, split = cfg or "default", split or "train"
@@ -1736,10 +1897,15 @@ async def datasets_hf_start(req: Request, repo: str = Form(""), mode: str = Form
         return RedirectResponse("/datasets", 303)
     if mode == "all":
         try:
-            rels = [r for r, _s in _hf_all_rels(repo, cap)]
+            pairs = _hf_all_rels(repo, cap)
         except Exception as ex:
             audit("dataset_all_err", f"{repo}: {str(ex)[:150]}")
             return RedirectResponse("/datasets?err=net", 303)
+        rels = [r for r, _s in pairs]
+        # місце перевіряємо під СУМУ вибору, а не під ліміт одного файлу
+        reject = _space_guard(repo, sum(s for _r, s in pairs if s), cap, free)
+        if reject is not None:
+            return reject
         base = DATASETS_DIR / safe
         if base.exists():
             return RedirectResponse("/datasets?err=name", 303)
@@ -1749,17 +1915,31 @@ async def datasets_hf_start(req: Request, repo: str = Form(""), mode: str = Form
         audit("dataset_all_start", f"{repo}: {len(rels)} файлів, cap={cap // 2**30} ГБ")
         return RedirectResponse("/datasets", 303)
     # mode == files: маска або галочки
+    total_known = 0
     if pattern.strip():
         pat = re.compile("^" + re.escape(pattern.strip()).replace(r"\*", ".*").replace(r"\?", ".") + "$")
         try:
-            rels = [r for r, s in _hf_all_rels(repo, None) if pat.match(r) and s <= cap]
+            pairs = [(r, s) for r, s in _hf_all_rels(repo, None)
+                     if pat.match(r) and s <= cap]
         except Exception as ex:
             audit("dataset_files_err", f"{repo}: {str(ex)[:150]}")
             return RedirectResponse("/datasets?err=net", 303)
+        rels = [r for r, _s in pairs]
+        total_known = sum(s for _r, s in pairs if s)
     else:
         rels = [x for x in f if _safe_rel(x) is not None][:300]
     if not rels:
         return RedirectResponse(f"/datasets/hf?repo={urllib.parse.quote(repo)}", 303)
+    if not pattern.strip():
+        # галочки: розміри заздалегідь невідомі — та сама логіка, що у воркері
+        try:
+            total_known = sum(s for _r, s in _hf_known_sizes(repo, rels) if s)
+        except Exception:
+            total_known = 0
+    # місце перевіряємо під СУМУ вибору, а не під ліміт одного файлу
+    reject = _space_guard(repo, total_known, cap, free)
+    if reject is not None:
+        return reject
     base = DATASETS_DIR / safe
     jid = _job_new("files", _i18n.tr("datasets.job_files").format(repo=repo), total=0)
     threading.Thread(target=_hf_files_worker,
@@ -1790,14 +1970,18 @@ async def datasets_url_start(req: Request, url: str = Form(""), name: str = Form
         return RedirectResponse("/login", 303)
     set_ip(req)
     url = url.strip()
-    if not url.startswith(("http://", "https://")):
-        return RedirectResponse("/datasets?err=name", 303)
+    priv_ok = _session_role(req) == "admin"
+    problem = _ssrf_check_url(url, priv_ok)
+    if problem:
+        audit("dataset_url_reject", f"{url[:120]}: {problem}")
+        return RedirectResponse(f"/datasets?err={problem}", 303)
     fname = _safe_stem(name or Path(urllib.parse.urlparse(url).path).name or "dataset")[:60]
     if Path(fname).suffix.lower() not in (".jsonl", ".json", ".csv", ".txt", ".parquet",
                                           ".tar", ".gz", ".tgz", ".zip"):
         fname = _safe_stem(Path(fname).stem) + ".jsonl"
     jid = _job_new("url", _i18n.tr("datasets.job_url").format(url=url[:60]), total=0)
-    threading.Thread(target=_url_worker, args=(jid, url, fname, min(max(cap_gb, 1), 200) * 2**30),
+    threading.Thread(target=_url_worker,
+                     args=(jid, url, fname, min(max(cap_gb, 1), 200) * 2**30, priv_ok),
                      daemon=True).start()
     audit("dataset_url_start", url[:120])
     return RedirectResponse("/datasets", 303)

@@ -19,7 +19,7 @@
 Все graceful: без мережі — повідомлення, жодних небезпечних дій поза вікном.
 """
 import importlib, json, os, re, shutil, sys, tarfile, tempfile, threading, time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from urllib.request import Request as _Req, urlopen as _urlopen
 
@@ -27,7 +27,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import i18n as _i18n
-from common import (DATA, audit, e, head, ollama_api, page, session_ok, set_ip)
+from common import (DATA, OLLAMA, audit, e, head, page, read_json_compat,
+                    session_ok, set_ip)
 
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
@@ -313,7 +314,7 @@ def _load_settings() -> dict:
     d = {"repo": DEFAULT_REPO, "channel": "stable", "auto": "off",
          "auto_window": "03:30-05:30", "auto_interval": 6}
     try:
-        raw = json.loads(SETTINGS_FILE.read_text())
+        raw = json.loads(read_json_compat(SETTINGS_FILE))
         if isinstance(raw, dict):
             d.update({k: raw.get(k, d[k]) for k in d})
     except (OSError, json.JSONDecodeError, ValueError):
@@ -323,14 +324,14 @@ def _load_settings() -> dict:
 
 def _save_settings(d: dict):
     try:
-        SETTINGS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+        SETTINGS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     except OSError:
         pass
 
 
 def _load_state() -> dict:
     try:
-        d = json.loads(STATE_FILE.read_text())
+        d = json.loads(read_json_compat(STATE_FILE))
         if isinstance(d, dict):
             return d
     except (OSError, json.JSONDecodeError, ValueError):
@@ -340,7 +341,7 @@ def _load_state() -> dict:
 
 def _save_state(d: dict):
     try:
-        STATE_FILE.write_text(json.dumps(d, ensure_ascii=False))
+        STATE_FILE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
 
@@ -377,9 +378,9 @@ def _is_newer(tag: str) -> bool:
 
 
 def _apply_tag(repo: str, tag: str):
-    """Скачати archive {tag}.tar.gz, розпакувати, скопіювати *.py у ~/localhub/."""
+    """Install release code and bundled UI assets, preserving instance data."""
     tmp = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
-    work = tmp / f"lh_release_{int(time.time())}"
+    work = Path(tempfile.mkdtemp(prefix="lh_release_", dir=tmp))
     src = work / "src"
     tgz = work / "release.tar.gz"
     work.mkdir(parents=True, exist_ok=True)
@@ -407,12 +408,17 @@ def _apply_tag(repo: str, tag: str):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(py, dest)
             n += 1
-        # шрифти інтерфейсу (*.woff2): *.py-цикл їх не переносить
-        fdir = APP_DIR / "fonts"
-        for w2 in src.glob("fonts/*.woff2"):
-            fdir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(w2, fdir / w2.name)
-            n += 1
+        # Offline QR rendering and font licenses must survive self-updates too.
+        for pattern in ("fonts/*.woff2", "fonts/*LICENSE*", "fonts/OFL*",
+                        "vendor/*.js", "vendor/*LICENSE*", "vendor/README*",
+                        "requirements.txt"):
+            for asset in src.glob(pattern):
+                if not asset.is_file():
+                    continue
+                dest = APP_DIR / asset.relative_to(src)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(asset, dest)
+                n += 1
         return n, ""
     except Exception as ex:
         return 0, str(ex)[:300]
@@ -455,7 +461,11 @@ def _busy() -> bool:
         except Exception:
             pass
     try:
-        req = _Req(f"{ollama_api}/api/ps", headers={"User-Agent": UA})
+        # OLLAMA — константа базового URL з common (її же підставляє
+        # common.urllib_request для ollama_api). Імпортована ФУНКЦІЯ ollama_api
+        # у f-string давала repr функції замість адреси — перевірка зайнятості
+        # інференсом мовчки ніколи не спрацьовувала.
+        req = _Req(f"{OLLAMA}/api/ps", headers={"User-Agent": UA})
         with _urlopen(req, timeout=3) as r:
             d = json.loads(r.read().decode("utf-8", "replace"))
             if d.get("models"):
@@ -507,7 +517,7 @@ def _bg_tick():
     last = {"repo": repo, "tag_name": tag, "name": rel.get("name", ""),
             "published_at": rel.get("published_at", ""), "body": rel.get("body", ""),
             "newer": newer, "ts": int(time.time()),
-            "checked": datetime.now(timezone.utc).strftime("%d.%m %H:%M UTC")}
+            "checked": datetime.now().strftime("%d.%m %H:%M")}
     _save_state(last)
     audit("release_autock", f"{repo} -> {tag} ({'новіша' if newer else 'актуальна'})")
     if not newer or st.get("auto") != "on":
@@ -525,6 +535,17 @@ def _bg_tick():
     time.sleep(5)
     if not _busy():
         os.execv(sys.executable, [sys.executable] + sys.argv)  # noqa: S606 — навмисний рестарт
+
+
+# ---------- release-notes: ескейп + мінімальне перетворення (без markdown-парсера) ----------
+def _notes_html(body: str | None) -> str:
+    """Тіло релізу без сирого markdown: спочатку e(), потім прибираємо парні
+    ** (жирний) і замінюємо \\n на <br>. Списки/заголовки лишаються звичайним
+    текстом — парсер markdown не потрібен, XSS неможливий (усе екрановано)."""
+    raw = str(body or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not raw:
+        return e("—")
+    return e(raw).replace("**", "").replace("\n", "<br>")
 
 
 # ---------- сторінка ----------
@@ -626,7 +647,8 @@ def panel(req: Request):
                   f"<span>{badge} {apply_btn}</span></div>"
                   f"<p class='mut' style='margin:8px 0 2px'>"
                   f"{e(tr('release.release_notes'))}</p>"
-                  f"<pre>{e(last.get('body') or '—')}</pre></div>")
+                  f"<div class='mut' style='font-size:13px;line-height:1.45'>"
+                  f"{_notes_html(last.get('body'))}</div></div>")
 
     # git-блок нижче лишається сирим: це команди з укр. коментами (залишок
     # в allowlist гейту), перекладу підлягають лише заголовок і примітка
@@ -704,7 +726,7 @@ def panel_check(req: Request, repo: str = Form("")):
     _save_state({"repo": repo, "tag_name": tag, "name": rel.get("name", ""),
                  "published_at": rel.get("published_at", ""),
                  "body": rel.get("body", ""), "newer": newer, "ts": int(time.time()),
-                 "checked": datetime.now(timezone.utc).strftime("%d.%m %H:%M UTC")})
+                 "checked": datetime.now().strftime("%d.%m %H:%M")})
     audit("release_check", f"{repo} -> {tag} ({'новіша' if newer else 'актуальна'})")
     return RedirectResponse("/updates/panel", 303)
 

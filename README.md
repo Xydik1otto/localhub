@@ -28,25 +28,39 @@ LocalHub — легка самохостинг-панель для керува�
 
 ## Встановлення
 
+Найпростіше — стартовий скрипт: він сам створить `venv`, поставить залежності саме в нього (`venv/bin/python -m pip install -r requirements.txt`) і запустить панель:
+
 ```bash
 git clone https://github.com/Xydik1otto/localhub.git
 cd localhub
-python3 -m venv venv
-pip install -r requirements.txt
 ./start.sh
 ```
 
-На Windows:
+На Windows так само:
 
 ```bat
 git clone https://github.com/Xydik1otto/localhub.git
 cd localhub
-python -m venv venv
-venv\Scripts\pip install -r requirements.txt
 start.bat
 ```
 
-Активація venv не обов'язкова: `start.sh` (Linux/macOS) сам створить віртуальне оточення, за потреби поставить залежності, запустить `main.py` і писатиме лог у `data/localhub.log`; `start.bat` (Windows) запускає `venv\Scripts\python main.py` з каталогу проєкту.
+Якщо хочеш виконати ті самі кроки вручну (Linux/macOS):
+
+```bash
+python3 -m venv venv
+venv/bin/python -m pip install -r requirements.txt
+venv/bin/python main.py
+```
+
+На Windows вручну:
+
+```bat
+python -m venv venv
+venv\Scripts\python.exe -m pip install -r requirements.txt
+venv\Scripts\python.exe main.py
+```
+
+Залежності мають ставитися саме у venv: завжди `venv/bin/python -m pip` (Windows: `venv\Scripts\python.exe -m pip`), а не `pip install` поза віртуальним оточенням — інакше пакети потрапляють у системний Python повз venv. Активація venv не обов'язкова: `start.sh` (Linux/macOS) сам створить віртуальне оточення, за потреби поставить залежності командою `venv/bin/python -m pip install -r requirements.txt` (у тому числі в існуючий, але порожній venv), запустить `main.py` і писатиме лог у `data/localhub.log`; `start.bat` (Windows) робить те саме через `venv\Scripts\python.exe -m pip`.
 
 При першому запуску панель генерує пароль адміністратора і кладе його у файл `~/localhub/data/INITIAL_PASSWORD.txt` — зайди з ним через `/login` і зміни пароль у налаштуваннях. Веб-сервер панелі слухає адресу з конфігурації на порту **8090**. Якщо `host_ip` не задано — або панель запущена на Windows — слухається `0.0.0.0` (усі інтерфейси), тобто панель доступна і з локальної мережі; вкажи `127.0.0.1` у конфігурації, якщо потрібен лише локальний доступ.
 
@@ -74,8 +88,11 @@ docker_whitelist = stack-1, stack-2
 - `LOCALHUB_CFG` — шлях до файлу конфігурації замість `~/.config/localhub.cfg`;
 - `LOCALHUB_HOST_IP` — замість `host_ip`;
 - `LOCALHUB_SSH_PORT` — замість `ssh_port`.
+- `LOCALHUB_DATA_DIR` — окремий каталог робочих даних інстансу (за замовчуванням `~/localhub/data`). Задай його до запуску процесу; для кількох інстансів використовуй різні каталоги.
 
 Стан панелі зберігається у `~/localhub/data`: `auth.json`, `services.json`, `audit.jsonl`, датасети та інші робочі файли.
+
+Вибір мови також зберігається в каталозі даних інстансу (`lang.json`) і діє для всієї панелі. При звичайному запуску старий вибір із `data/lang.json` у каталозі коду копіюється лише один раз, якщо нового файлу ще немає. Явно заданий `LOCALHUB_DATA_DIR` починає з незалежних налаштувань.
 
 ## Оновлення панелі
 
@@ -85,6 +102,7 @@ docker_whitelist = stack-1, stack-2
 - якщо вийшов новіший реліз, статус-бар внизу вікна показує попап «Оновити / Пізніше» — «Пізніше» відкладає нагадування на добу;
 - **автооновлення** (вимкнене за замовчуванням): у нічному вікні (за замовчуванням `03:30-05:30`) панель сама скачує архів релізу `{tag}.tar.gz`, копіює `*.py`-файли у `~/localhub/` (каталоги `data/` і `venv/` не перезаписуються) і перезапускається — але тільки якщо ніщо не працює: активне завантаження моделей, бенчмарки, обробка датасетів або інференс Ollama; інакше установка переноситься на наступну перевірку;
 - **ручне оновлення**: кнопка «Оновити» на тій самій сторінці (скачує обраний тег і копіює файли), потім «Рестартувати панель». Повністю вручну — `git pull` у каталозі проєкту і рестарт.
+- автооновлення переносить Python-код, шрифти, локальний QR-скрипт, їхні ліцензії та `requirements.txt`. Воно не встановлює пакети: після оновлення панелі онови залежності вручну — `venv/bin/python -m pip install -r requirements.txt` (Windows: `venv\Scripts\python.exe -m pip install -r requirements.txt`).
 
 ## Contributing
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """LocalHub v2 — головний модуль: логін, дашборд, підключення роутерів."""
 import base64, json, os, secrets, shutil, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -11,9 +12,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 import common
 import i18n as _i18n
-from common import (CSS, audit, check_pw, e, fmt_size, get_services, gpu_info, head,
+from common import (CSS, audit, check_pw, e, fmt_size, get_services, head,
                     load_auth, mem_info, page, run_cmd, save_auth, session_ok, set_ip,
-                    set_session, tcp_up, DOCKER_WHITELIST)
+                    set_session, DOCKER_WHITELIST)
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -124,7 +125,10 @@ def login_form(req: Request):
         f"<br><br><button style='width:100%'>{_i18n.tr('login.btn')}</button></form></div></body></html>")
 
 @app.post("/login")
-def login(pw: str = Form("")):
+def login(req: Request, pw: str = Form("")):
+    # set_ip до audit-викликів: без нього audit писав би протухлу _last_ip
+    # від попереднього запиту (login_ok/login_fail/login_lockout без IP клієнта).
+    set_ip(req)
     a = load_auth()
     if a["locked_until"] > time.time(): return RedirectResponse("/login", 303)
     fails_limit = int(a.get("fails_limit", 5))
@@ -157,11 +161,15 @@ def dash(req: Request):
     svcs = get_services()
     groups = {}
     for s in svcs: groups.setdefault(s["group"], []).append(s)
+    # проби портів паралельно і з TTL-кешем: послідовні tcp_up давали 0.7 с на кожен сервіс
+    _ports = [s.get("port", 0) for s in svcs]
+    with ThreadPoolExecutor(max_workers=8) as _ex:
+        _ups = dict(zip(_ports, _ex.map(common.tcp_up_cached, _ports)))
     tiles = ""
     for g, items in groups.items():
         tiles += f"<h2>{e(common.tr_maybe(g))}</h2><div class='grid'>"
         for s in items:
-            up = tcp_up(s["port"])
+            up = _ups[s.get("port", 0)]
             tiles += (f"<div class='card' data-tip='{e(common.tr_maybe(s.get('desc','')))}'><span class='dot {'up' if up else 'down'}'></span>"
                       f"<b>{e(s['name'])}</b> <a href='{e(s['url'])}' style='float:right' title='{_i18n.tr('ui.open')}'>{_i18n.tr('ui.open')}</a>"
                       f"<br><span class='mut' style='font-size:12px'>{e(s['url'])}</span></div>")
@@ -174,7 +182,7 @@ def dash(req: Request):
         mem_t, mem_u = mem_info(); mem_pct = round(mem_u / mem_t * 100)
     except Exception:
         mem_t = mem_u = 0; mem_pct = 0
-    gu, gmu, gmt = gpu_info()
+    gu, gmu, gmt = common.gpu_info_cached()
     try:
         uptime = float(Path("/proc/uptime").read_text().split()[0])
         upt_s = _i18n.tr('time.d_h').format(d=int(uptime//86400), h=int(uptime%86400//3600))
@@ -189,7 +197,7 @@ def dash(req: Request):
                           f"<div class='bar {cls}'><i style='width:{pct}%'></i></div>")
         except OSError:
             pass
-    tags = common.ollama_api("/api/tags")
+    tags = common.ollama_models_cached()
     n_models = len(tags.get("models", [])) if tags else 0
     sec = _ssh_ok_count()
     stats = f"""
@@ -200,7 +208,7 @@ def dash(req: Request):
 <div class='card stat'><a href='/models' style='color:inherit;text-decoration:none'><div class='v'>{n_models}</div><div class='l'>{_i18n.tr('dash.models')}</div></a></div>
 <div class='card stat'><a href='/security' style='color:inherit;text-decoration:none'><div class='v' style="color:{'var(--ok)' if sec['failed']==0 else 'var(--warn)'}">{'0' if sec['failed']==0 else str(sec['failed'])}</div><div class='l'>{_i18n.tr('dash.ssh_fail')}</div></a></div>
 <div class='card stat'><a href='/system/uptime'><div class='v'>{upt_s}</div><div class='l'>{_i18n.tr('dash.uptime_l')}</div></a></div></div>"""
-    out = run_cmd(["docker", "ps", "--format", "{{.Names}}|{{.Status}}"], 8)
+    out = common.docker_ps_cached()
     rows = ""
     for line in out.strip().splitlines():
         if "|" not in line: continue

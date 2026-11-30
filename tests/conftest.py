@@ -22,6 +22,7 @@ _FAKE_HOME = Path(tempfile.gettempdir()) / "lh_test_home"
 _FAKE_HOME.mkdir(parents=True, exist_ok=True)
 os.environ["HOME"] = str(_FAKE_HOME)
 os.environ["USERPROFILE"] = str(_FAKE_HOME)
+os.environ["LOCALHUB_DATA_DIR"] = str(_FAKE_HOME / "localhub" / "data")
 
 import i18n  # noqa: E402
 

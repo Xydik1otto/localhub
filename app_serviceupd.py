@@ -8,7 +8,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
-from common import DATA, audit, e, head, page, session_ok, set_ip
+from common import (DATA, audit, e, head, page, read_json_compat, session_ok,
+                    set_ip)
 from app_installer import (INFRA_DIR, INSTALLS_DIR, INDEX_FILE, NAME_RE,
                            _load_index, validate_compose)
 
@@ -375,14 +376,14 @@ _STATUS_KEY = {"running": "st_running", "stopped": "st_stopped"}
 # ---------- versions.json ----------
 def _load_versions():
     try:
-        d = json.loads(VERSIONS_FILE.read_text())
+        d = json.loads(read_json_compat(VERSIONS_FILE))
     except Exception:
         d = {}
     return d if isinstance(d, dict) else {}
 
 
 def _save_versions(d):
-    VERSIONS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+    VERSIONS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _now_iso():
@@ -463,7 +464,8 @@ def _make_snapshot(slug, compose, image_tag):
         (d / "image.txt").write_text(image_tag or "")
         (d / "meta.json").write_text(json.dumps(
             {"slug": slug, "ts": ts, "image": image_tag or "",
-             "compose": str(compose), "date": _now_iso()}, ensure_ascii=False, indent=1))
+             "compose": str(compose), "date": _now_iso()}, ensure_ascii=False, indent=1),
+            encoding="utf-8")
     except OSError as ex:
         audit("service_snapshot_fail", f"{slug}: {ex}")
         return None

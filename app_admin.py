@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """LocalHub v2 — адмін-модуль: безпека, сервіси, SSH-ключі, аудит, налаштування."""
-import base64, hashlib, hmac, json, os, re, secrets, shutil, socket, struct, time
+import base64, hashlib, hmac, json, os, re, secrets, shutil, socket, struct, threading, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from urllib.request import urlopen
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 import common                       # IS_LINUX/PLATFORM_NAME — платформений гейт розділу безпеки
 import i18n as _i18n
 from common import (AUDIT_FILE, DATA, HOST_IP, KEYS_FILE, KEY_RE, LAN_RE, SSH_PORT,
                     audit, check_pw, e, get_services, head, load_auth, page,
-                    run_cmd, save_auth, save_services, session_ok, set_ip,
-                    set_session, sign, tcp_up)
+                    read_json_compat, run_cmd, save_auth, save_services, session_ok,
+                    set_ip, set_session, sign, tcp_up_cached)
 
 # ---------- i18n: ключі модуля admin (реєстрація на рівні імпорту) ----------
 # uk-значення — дослівні попередні hardcoded-рядки; команди в prot_*_cmd
@@ -1202,6 +1203,16 @@ _i18n.register("admin", {
                        "pt": "O código do Google Authenticator / Aegis ou um dos 8 códigos de recuperação.",
                        "de": "Der Code aus Google Authenticator / Aegis oder einer der 8 Wiederherstellungscodes.",
                        "ja": "Google Authenticator / Aegis のコード、または 8 個のリカバリーコードのいずれか。"},
+    "tfa_locked":    {"uk": "Забагато невдалих спроб. Увійдіть знову, щоб спробувати пізніше.",
+                      "en": "Too many failed attempts. Sign in again to try again later.",
+                      "zh": "失败次数过多。请重新登录后再试。",
+                      "hi": "बहुत अधिक असफल प्रयास। पुनः लॉग इन करके बाद में प्रयास करें।",
+                      "es": "Demasiados intentos fallidos. Inicie sesión de nuevo para volver a intentarlo.",
+                      "fr": "Trop de tentatives échouées. Reconnectez-vous pour réessayer.",
+                      "ar": "محاولات فاشلة كثيرة. سجّل الدخول مجددًا للمحاولة لاحقًا.",
+                      "pt": "Demasiadas tentativas falhadas. Inicie sessão novamente para voltar a tentar.",
+                      "de": "Zu viele fehlgeschlagene Versuche. Zum erneuten Versuchen bitte neu anmelden.",
+                      "ja": "失敗が多すぎます。後でもう一度試すには、再度ログインしてください。"},
 })
 
 # дрібні заголовки/кнопки, яких немає серед спільних ui.* (uk дослівно зі старих рядків)
@@ -1406,9 +1417,14 @@ def services(req: Request):
     err = "?err=1" if req.url.query and "err=1" in req.url.query else ""
     banner = (f"<p class='err'>{e(tr('admin.svc_bad_form'))}</p>"
               if err else "")
+    svcs = get_services()
+    # проби портів паралельно з TTL-кешем — так само, як на дашборді
+    _ports = [svc.get("port", 0) for svc in svcs]
+    with ThreadPoolExecutor(max_workers=8) as _ex:
+        _ups = dict(zip(_ports, _ex.map(tcp_up_cached, _ports)))
     rows = ""
-    for i, svc in enumerate(get_services()):
-        up = tcp_up(svc.get("port", 0))
+    for i, svc in enumerate(svcs):
+        up = _ups[svc.get("port", 0)]
         enabled = svc.get("enabled", True)
         if not enabled:
             dot = "<span class='dot off'></span>"
@@ -2113,13 +2129,13 @@ PROTECT_FILE = DATA / "protect.json"
 
 def _load_protect() -> dict:
     try:
-        return json.loads(PROTECT_FILE.read_text())
-    except (OSError, json.JSONDecodeError):
+        return json.loads(read_json_compat(PROTECT_FILE))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
 
 
 def _save_protect(p: dict):
-    PROTECT_FILE.write_text(json.dumps(p, ensure_ascii=False, indent=1))
+    PROTECT_FILE.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _protect_detected(item: str) -> bool:
@@ -2286,6 +2302,28 @@ def _recovery_hash(code: str) -> str:
     return hashlib.sha256(code.strip().lower().replace(" ", "").replace("-", "").encode()).hexdigest()
 
 
+# ---------- вендорені статичні файли (B6) ----------
+# qrcode.min.js (davidshimjs/qrcodejs 1.0.0) вендорено в репо: CDN-скрипт на
+# сторінці налаштування 2FA означав, що компрометація cdnjs.cloudflare.com
+# виконує довільний JS в origin панелі саме під час введення TOTP-секрету.
+# Файл без секретів (публічна бібліотека) — роздаємо як fonts/pwa-іконки,
+# з білим списком імен і кеш-заголовком.
+VENDOR_DIR = Path(__file__).resolve().parent / "vendor"
+_VENDOR_FILES = {"qrcode.min.js": "application/javascript"}
+
+
+@router.get("/vendor/{fname}")
+def vendor_file(fname: str):
+    # тільки прості імена з білого списку — без шляхів
+    if "/" in fname or "\\" in fname or ".." in fname or fname not in _VENDOR_FILES:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    p = VENDOR_DIR / fname
+    if not p.is_file():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return FileResponse(p, media_type=_VENDOR_FILES[fname],
+                        headers={"Cache-Control": "public, max-age=2592000"})
+
+
 @router.post("/settings/2fa/start")
 def tfa_start(req: Request):
     if not session_ok(req):
@@ -2320,7 +2358,7 @@ def tfa_setup(req: Request):
   <pre style='user-select:all'>{e(secret)}</pre>
   <p class='mut'>{e(tr('admin.totp_params'))}</p>
 </div>
-<script src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'
+<script src='/vendor/qrcode.min.js'
         onerror="document.getElementById('qrbox').style.display='none';document.getElementById('qrmanual').style.display='block'"></script>
 <script>
 try {{
@@ -2406,9 +2444,57 @@ def settings_lockout(req: Request, max_fails: int = Form(0), lockout_minutes: in
 
 # ---------- двоетапний вхід: /login/2fa ----------
 
+# Брутфорс-захист 2FA: лічильник невдалих кодів на pre_auth-токен (не глобальний
+# локдаут акаунта). Після ліміту відмова до кінця вікна pre_auth; новий вхід з
+# паролем дає новий токен і свіжий лічильник. in-memory + lock, патерн app_apigw._rl.
+_TFA_FAILS_LOCK = threading.Lock()
+_TFA_FAILS = {}          # токен pre_auth -> [fails, exp вікна]
+_TFA_FAIL_LIMIT = 5
+
+
+def _pre_auth_exp(req: Request) -> float:
+    """exp із підписаного pre_auth-токена; викликати лише після pre_auth_ok()."""
+    try:
+        payload, _sig = req.cookies.get(PRE_AUTH, "").rsplit(".", 1)
+        return float(json.loads(base64.urlsafe_b64decode(payload)).get("exp", 0))
+    except Exception:
+        return 0.0
+
+
+def _tfa_fails_get(tok: str, exp: float) -> int:
+    """Лічильник невдач токена; 0, якщо запису немає або вікно вже минуло."""
+    with _TFA_FAILS_LOCK:
+        st = _TFA_FAILS.get(tok)
+        if not st or st[1] != exp or st[1] <= time.time():
+            return 0
+        return st[0]
+
+
+def _tfa_fails_hit(tok: str, exp: float) -> int:
+    """Зареєструвати невдалу спробу; повернути нове значення лічильника."""
+    with _TFA_FAILS_LOCK:
+        st = _TFA_FAILS.get(tok)
+        if not st or st[1] != exp or st[1] <= time.time():
+            st = [0, exp]
+            _TFA_FAILS[tok] = st
+            if len(_TFA_FAILS) > 500:  # прибирання прострочених вікон (in-place)
+                now = time.time()
+                for k in [k for k, v in _TFA_FAILS.items() if v[1] <= now]:
+                    _TFA_FAILS.pop(k, None)
+        st[0] += 1
+        return st[0]
+
+
+def _tfa_fails_reset(tok: str) -> None:
+    """Успіх — лічильник вікна скинуто (токен разом із cookie видаляється)."""
+    with _TFA_FAILS_LOCK:
+        _TFA_FAILS.pop(tok, None)
+
+
 def _tfa_login_page(err: str = "") -> HTMLResponse:
     from common import CSS
-    banner = f"<p class='err'>{e(_i18n.tr('admin.code_err2'))}</p>" if err else ""
+    msg_key = "admin.tfa_locked" if err == "lock" else "admin.code_err2"
+    banner = f"<p class='err'>{e(_i18n.tr(msg_key))}</p>" if err else ""
     return HTMLResponse(
         "<!doctype html><html lang='" + _i18n._user_lang() + "'" + _i18n.dir_attr()
         + "><head><meta charset='utf-8'><title>LocalHub · 2FA</title>"
@@ -2428,7 +2514,7 @@ def tfa_login_form(req: Request):
     a = load_auth()
     if not a.get("totp_enabled") or not pre_auth_ok(req):
         return RedirectResponse("/login", 303)
-    return _tfa_login_page("err" in req.url.query)
+    return _tfa_login_page(req.query_params.get("err", ""))
 
 
 @router.post("/login/2fa")
@@ -2437,6 +2523,11 @@ def tfa_login(req: Request, code: str = Form("")):
     if not a.get("totp_enabled") or not pre_auth_ok(req):
         return RedirectResponse("/login", 303)
     set_ip(req)
+    tok = req.cookies.get(PRE_AUTH, "")
+    exp = _pre_auth_exp(req)
+    if _tfa_fails_get(tok, exp) >= _TFA_FAIL_LIMIT:
+        audit("2fa_lock")
+        return RedirectResponse("/login/2fa?err=lock", 303)
     ok = totp_check(a.get("totp_secret", ""), code)
     if not ok:
         norm = _recovery_hash(code)
@@ -2447,8 +2538,10 @@ def tfa_login(req: Request, code: str = Form("")):
                 ok = True
                 break
     if not ok:
+        _tfa_fails_hit(tok, exp)
         audit("2fa_fail")
         return RedirectResponse("/login/2fa?err=1", 303)
+    _tfa_fails_reset(tok)
     resp = RedirectResponse("/", 303)
     set_session(resp)
     resp.delete_cookie(PRE_AUTH)

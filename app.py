@@ -30,13 +30,13 @@ def _load_auth():
             "salt": salt.hex(), "hash": h.hex(),
             "fails": 0, "locked_until": 0,
             "secret": secrets.token_hex(32),
-        }))
+        }), encoding="utf-8")
         (DATA / "INITIAL_PASSWORD.txt").write_text(pw + "\n")
         os.chmod(DATA / "INITIAL_PASSWORD.txt", 0o600)
-    return json.loads(AUTH_FILE.read_text())
+    return json.loads(common.read_json_compat(AUTH_FILE))
 
 def _save_auth(a):
-    AUTH_FILE.write_text(json.dumps(a))
+    AUTH_FILE.write_text(json.dumps(a), encoding="utf-8")
 
 def _chk(pw, a):
     h = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(a["salt"]), 200_000)

@@ -8,7 +8,8 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
-from common import DATA, audit, e, head, page, session_ok, set_ip
+from common import (DATA, audit, e, head, page, read_json_compat, session_ok,
+                    set_ip)
 
 # ---------- i18n: ключі модуля installer (uk — дослівні рядки з коду) ----------
 _i18n.register("installer", {
@@ -709,13 +710,13 @@ def _compose_uses_volumes(text):
 # ---------- індекс встановлень ----------
 def _load_index():
     try:
-        return json.loads(INDEX_FILE.read_text())
+        return json.loads(read_json_compat(INDEX_FILE))
     except Exception:
         return []
 
 
 def _save_index(lst):
-    INDEX_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1))
+    INDEX_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _index_set(name, source, compose_path, status):

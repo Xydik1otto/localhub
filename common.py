@@ -9,8 +9,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
 
+from data_paths import DATA
+
 HOME = Path.home()
-DATA = HOME / "localhub" / "data"
 DATA.mkdir(parents=True, exist_ok=True)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
@@ -205,6 +206,41 @@ def run_cmd(cmd, timeout=15):
     try: return subprocess.check_output(cmd, text=True, timeout=timeout, stderr=subprocess.DEVNULL)
     except Exception: return ""
 
+# ---------- легкий TTL-кеш повільних проб (дашборд, /services, /swap) ----------
+# Рендери сторінок раніше щоразу платили за послідовні tcp_up (0.7 с на сервіс),
+# повний таймаут ollama_api (8 с, коли Ollama відсутня), docker ps (бюджет 8 с)
+# і nvidia-smi (5 с). Тут результат проби (включно з невдачею) кешується на TTL,
+# а tcp-проби списка сервісів можна ганяти паралельно. Старі tcp_up/ollama_api/
+# gpu_info/run_cmd лишаються недоторканими — сумісність для решти модулів.
+_probe_cache = {}                                  # ключ -> (час проби, результат)
+
+def _probe_cached(key, ttl, fn):
+    """Повертає кешований результат проби або робить свіжу пробу і кешує її."""
+    now = time.time()
+    hit = _probe_cache.get(key)
+    if hit is not None and now - hit[0] < ttl:
+        return hit[1]
+    val = fn()
+    _probe_cache[key] = (now, val)
+    return val
+
+def tcp_up_cached(port, ttl=8, host=None):
+    """tcp_up з TTL-кешем: повторний рендер у межах TTL не стукає в мережу."""
+    return _probe_cached(("tcp", host, port), ttl, lambda: tcp_up(port, host))
+
+def ollama_models_cached(ttl=10):
+    """Список моделей Ollama для рендерів: короткий таймаут і TTL-кеш результату."""
+    return _probe_cached("ollama_tags", ttl, lambda: ollama_api("/api/tags", timeout=2))
+
+def gpu_info_cached(ttl=5):
+    """gpu_info з TTL-кешем: /swap викликає його двічі, nvidia-smi може висіти до 5 с."""
+    return _probe_cached("gpu", ttl, gpu_info)
+
+def docker_ps_cached(ttl=10):
+    """Кешований docker ps (ім'я|статус) для рендерів — бюджет 8 с не платиться щоразу."""
+    return _probe_cached("docker_ps", ttl,
+                         lambda: run_cmd(["docker", "ps", "--format", "{{.Names}}|{{.Status}}"], 8))
+
 def fmt_size(b): return f"{b/2**30:.1f} {_i18n.tr('unit.gb')}"
 
 DEFAULT_SERVICES = [
@@ -228,7 +264,7 @@ def save_services(lst): SERVICES_FILE.write_text(json.dumps(lst, ensure_ascii=Fa
 
 # ---------- UI ----------
 CSS = """
-:root{--bg:#15181c;--side:#191d22;--card:#1e232a;--bord:#2e3540;--tx:#dadee4;--mut:#98a0ad;--acc:#7f9cc4;--ok:#5aa874;--bad:#d06a63;--warn:#cfa54e;--side-w:192px}
+:root{--bg:#15181c;--side:#191d22;--card:#1e232a;--bord:#2e3540;--tx:#dadee4;--mut:#98a0ad;--acc:#7f9cc4;--ok:#5aa874;--bad:#d06a63;--warn:#cfa54e;--side-w:192px;--sbar-h:calc(1.28rem + 11px)}
 /* --side-w: sidebar width; .side width and .sbar offset both read it; _DRAG_JS rewrites it on drag */
 html{font-size:15px}
 *{box-sizing:border-box}
@@ -238,7 +274,7 @@ html{font-size:15px}
 @font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-600-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD}
 body{background:var(--bg);color:var(--tx);font:1rem/1.6 Inter,'Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;margin:0;display:flex;-webkit-font-smoothing:antialiased}
 a{color:var(--acc);text-decoration:none}a:hover{color:#93a7c4}a:visited{color:#93a7c4}
-.side{width:var(--side-w,192px);flex-shrink:0;background:var(--side);border-inline-end:1px solid var(--bord);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#333b4c transparent}
+.side{width:var(--side-w,192px);flex-shrink:0;align-self:flex-start;background:var(--side);border-right:1px solid var(--bord);padding:18px 12px;position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#333b4c transparent}
 .side::-webkit-scrollbar{width:6px}
 .side::-webkit-scrollbar-thumb{background:#333b4c;border-radius:3px}
 .side::-webkit-scrollbar-track{background:transparent}
@@ -246,18 +282,18 @@ a{color:var(--acc);text-decoration:none}a:hover{color:#93a7c4}a:visited{color:#9
 .side form{flex-shrink:0}
 .logo{font-size:1.1333rem;font-weight:600;margin:2px 6px 16px}
 .logo small{display:block;color:var(--mut);font-size:0.7333rem;font-weight:400}
-.nav{display:block;padding:6px 10px;padding-inline-start:24px;border-radius:8px;color:var(--tx);margin-bottom:1px;font-size:0.9rem}
+.nav{display:block;padding:6px 10px;padding-inline-start:24px;border-radius:8px;color:var(--tx);margin-bottom:1px;font-size:0.9rem;overflow-wrap:anywhere}
 .nav:hover{background:#1b2029;text-decoration:none}
 .nav.on{background:#2b3545;color:#f0f3f8}
 .nav .ic{display:inline-block;width:20px;text-align:center}
 .navgroup{margin-bottom:2px}
-.navgroup>summary{cursor:pointer;list-style:none;padding:7px 10px;color:var(--mut);font-size:0.7667rem;font-weight:600;text-transform:uppercase;letter-spacing:.4px;border-radius:8px;user-select:none}
+.navgroup>summary{cursor:pointer;list-style:none;padding:7px 10px;color:var(--mut);font-size:0.7667rem;font-weight:600;text-transform:uppercase;letter-spacing:.4px;border-radius:8px;user-select:none;overflow-wrap:anywhere}
 .navgroup>summary::-webkit-details-marker{display:none}
 .navgroup>summary::before{content:"▸";display:inline-block;width:12px;transition:transform .12s}
 .navgroup[open]>summary::before{transform:rotate(90deg)}
 .navgroup>summary:hover{background:#1b2029;color:#c9d1e0}
 .side .foot{margin-top:18px;padding:8px 12px;color:var(--mut);font-size:0.7667rem;border-top:1px solid var(--bord)}
-.sidegrip{position:absolute;top:0;bottom:0;inset-inline-end:0;width:12px;cursor:col-resize;z-index:5}
+.sidegrip{position:absolute;top:0;bottom:0;right:0;width:12px;touch-action:none;cursor:col-resize;z-index:5}
 .skiplink{position:absolute;inset-inline-start:-9999px;top:0;z-index:60;padding:8px 14px;background:var(--acc);color:#fff;border-radius:0 0 8px 0;font-size:0.9333rem}
 .skiplink:focus{inset-inline-start:0}
 body.dragging{cursor:col-resize;user-select:none}
@@ -314,7 +350,7 @@ pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10
 @media(min-width:821px){.tabs{display:none}}
 @media(max-width:820px){main{max-width:100%}}
 /* статус-бар версії (тільки десктоп; на мобілці внизу таб-бар) */
-.sbar{position:fixed;inset-inline-start:calc(var(--side-w,192px) + 1px);inset-inline-end:0;bottom:0;z-index:40;display:flex;justify-content:space-between;align-items:center;gap:14px;background:#191d22;border-top:1px solid var(--bord);padding:5px 16px;font-size:0.8rem;color:var(--mut);overflow:hidden;white-space:nowrap}
+.sbar{position:fixed;left:var(--side-w,192px);right:0;bottom:0;z-index:40;display:flex;justify-content:space-between;align-items:center;gap:14px;background:#191d22;border-top:1px solid var(--bord);padding:5px 16px;font-size:0.8rem;color:var(--mut);overflow:hidden;white-space:nowrap}
 .sbar b{color:var(--tx);font-weight:600}
 .sbar a{color:var(--warn)}
 .sbar .warn{color:var(--warn)}
@@ -325,6 +361,27 @@ pre{background:#191d23;border:1px solid #2e3540;border-radius:8px;padding:8px 10
 @media(min-width:821px){main{padding-bottom:52px}}
 @media(max-width:820px){.sbar{display:none}.toast{bottom:86px}}
 @media(max-width:480px){.stat{min-width:100%}.grid{grid-template-columns:1fr}input[type=text],input[type=password],input[type=number],input[type=email],textarea,select{width:100%!important;min-width:0}.kv{flex-wrap:wrap}.row{flex-direction:column}h1{font-size:1.2667rem}}
+
+/* Physical placement matches Left/Right in every locale. */
+.sidegrip:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+@media(min-width:821px){
+ html[dir=rtl] body{flex-direction:row-reverse}
+ body[data-side=right]{flex-direction:row-reverse}
+ html[dir=rtl] body[data-side=right]{flex-direction:row}
+ body[data-side=right] .side{border-right:0;border-left:1px solid var(--bord)}
+ body[data-side=right] .sidegrip{left:0;right:auto}
+ body[data-side=right] .sbar{left:0;right:var(--side-w,192px)}
+ body[data-side=right] .toast{left:18px;right:auto}
+ body[data-sbar=top]{padding-top:var(--sbar-h)}
+ body[data-sbar=top] .sbar{top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--bord)}
+ body[data-sbar=top] .side{top:var(--sbar-h);height:calc(100vh - var(--sbar-h));height:calc(100dvh - var(--sbar-h))}
+ body[data-sbar=top] .sbar .acc-bar{top:0;bottom:auto}
+ body[data-sbar=top] .toast{bottom:18px}
+}
+@media(max-width:820px){
+ .tab{flex:1;min-width:0;max-width:20%;padding:8px 4px;min-height:44px;text-align:center;justify-content:center;line-height:1.25;overflow-wrap:anywhere}
+ main{padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
+}
 """
 
 # Розділи меню: заголовок (ключ i18n) -> [(посилання, ключ назви, іконка), ...]
@@ -470,38 +527,51 @@ def _statusbar(lang) -> str:
             f"<span class='sb-r' id='sbupd'>{e(upd) if not tag else upd}</span></footer>"
             + _UPD_JS % js_vals)
 
-# Перетягування сайдбара за правий край (sidegrip): плавна зміна ширини через
+# Перетягування сайдбара за край до вмісту: плавна зміна ширини через
 # requestAnimationFrame. Ширина живе в CSS-змінній --side-w (:root), яку читають
-# і .side, і .sbar (calc(var(--side-w) + 1px)) — тому статус-бар рухається
+# і .side, і .sbar — тому статус-бар рухається
 # синхронно з межею меню. Значення зберігається у localStorage і відновлюється
 # на завантаженні; без localStorage (try/catch) лишаються дефолти. На мобільних
 # розмір лишається системним (грип не показується).
 _DRAG_JS = """
 <script>(function(){
- try{
-  var g=document.querySelector('.sidegrip'),s=document.getElementById('side');
-  if(!g||!s) return;
-  var de=document.documentElement;
-  function setw(n){ de.style.setProperty('--side-w', n+'px'); }
-  try{
-   var w=localStorage.getItem('lh_side_w');
-   if(w){var n=parseInt(w,10); if(n>=150&&n<=380) setw(n);}
-  }catch(e){}
-  var drag=false,raf=null;
-  function mv(ev){ if(!drag||raf) return; raf=requestAnimationFrame(function(){raf=null;
-    var x=(ev.touches&&ev.touches[0]?ev.touches[0].clientX:ev.clientX);
-    // при розташуванні сайдбара праворуч (row-reverse) ширина рахується від правого краю
-    var rev=getComputedStyle(document.body).flexDirection==='row-reverse';
-    var raw=rev?(window.innerWidth-x):(x+3);
-    var n=Math.min(380,Math.max(150,raw)); setw(n);});}
-  function end(){ if(!drag) return; drag=false; document.body.classList.remove('dragging');
-    try{localStorage.setItem('lh_side_w',Math.round(s.getBoundingClientRect().width));}catch(e){}}
-  function down(){drag=true;document.body.classList.add('dragging');}
-  g.addEventListener('mousedown',down); g.addEventListener('touchstart',down);
-  document.addEventListener('mousemove',mv); document.addEventListener('touchmove',mv);
-  document.addEventListener('mouseup',end); document.addEventListener('touchend',end);
- }catch(e){}
+ var g=document.querySelector('.sidegrip'),s=document.getElementById('side');
+ if(!g||!s)return;
+ var de=document.documentElement,drag=null,raf=null,pending=null;
+ function setw(n){
+  n=Math.min(380,Math.max(150,Math.round(n)));
+  de.style.setProperty('--side-w',n+'px');g.setAttribute('aria-valuenow',String(n));
+ }
+ function persist(){try{localStorage.setItem('lh_side_w',Math.round(s.getBoundingClientRect().width))}catch(e){}}
+ try{var w=Number(localStorage.getItem('lh_side_w'));if(w>=150&&w<=380)setw(w)}catch(e){}
+ function paint(){raf=null;if(pending!==null){setw(pending);pending=null}}
+ function end(ev){
+  if(!drag||(ev&&ev.pointerId!==drag.id))return;
+  if(raf!==null){cancelAnimationFrame(raf);paint()}
+  var id=drag.id;drag=null;document.body.classList.remove('dragging');persist();
+  if(g.hasPointerCapture(id))g.releasePointerCapture(id);
+ }
+ g.addEventListener('pointerdown',function(ev){
+  if(ev.button!==0||window.matchMedia('(max-width:820px)').matches)return;
+  var r=s.getBoundingClientRect();
+  drag={id:ev.pointerId,x:ev.clientX,width:r.width,right:r.left>de.clientWidth-r.right};
+  g.setPointerCapture(ev.pointerId);document.body.classList.add('dragging');ev.preventDefault();
+ });
+ g.addEventListener('pointermove',function(ev){
+  if(!drag||ev.pointerId!==drag.id)return;
+  pending=drag.width+(ev.clientX-drag.x)*(drag.right?-1:1);
+  if(raf===null)raf=requestAnimationFrame(paint);
+ });
+ g.addEventListener('pointerup',end);g.addEventListener('pointercancel',end);
+ g.addEventListener('keydown',function(ev){
+  var r=s.getBoundingClientRect(),right=r.left>de.clientWidth-r.right,n=r.width;
+  if(ev.key==='Home')n=150;else if(ev.key==='End')n=380;
+  else if(ev.key==='ArrowRight')n+=right?-10:10;
+  else if(ev.key==='ArrowLeft')n+=right?10:-10;else return;
+  ev.preventDefault();setw(n);persist();
+ });
 })();</script>"""
+
 
 def page(title, body, active="/"):
     lang = _i18n._user_lang()
@@ -524,8 +594,8 @@ def page(title, body, active="/"):
             f"<details class='navgroup'{details_attr}><summary>{e(glabel)}</summary>{rows}</details>")
     nav = "".join(nav_parts)
     switcher = (f"<form class='langform' method='post' action='/lang' style='margin-top:10px;padding:0 6px'>"
-                f"<select name='code' onchange='this.form.submit()' style='width:100%;font-size:0.8333rem'>{LANGS_UI(lang)}</select></form>")
-    sidebar = (f"<div class='side' id='side'><div class='sidegrip' title=''>&nbsp;</div>"
+                f"<select name='code' aria-label='{e(_i18n.tr('ui.language', lang))}' onchange='this.form.submit()' style='width:100%;font-size:0.8333rem'>{LANGS_UI(lang)}</select></form>")
+    sidebar = (f"<div class='side' id='side'><div class='sidegrip' role='separator' tabindex='0' aria-orientation='vertical' aria-valuemin='150' aria-valuemax='380' aria-valuenow='192' aria-label='{e(_i18n.tr('ui.resize_sidebar', lang))}'></div>"
                f"<div class='logo'>LocalHub<small>{e(HOST_LABEL)}</small></div>{nav}"
                f"{switcher}<div class='foot'>{_i18n.tr('app.lan_note', lang)}</div></div>")
     # мобільна нижня панель: 4 головні + «Ще» (посилання на /menu)
@@ -543,8 +613,8 @@ def page(title, body, active="/"):
         f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<meta name='theme-color' content='#15181c'><link rel='manifest' href='/manifest.webmanifest'>"
         f"<link rel='apple-touch-icon' href='/pwa/icon-192.png'>"
-        f"<title>{title} · LocalHub</title>"
-        f"<style>{CSS}</style></head><body><a class='skiplink' href='#main'>{_i18n.tr('ui.skip_content')}</a>{sidebar}<main id='main'>{body}</main>{tabbar}{_statusbar(lang)}{_DRAG_JS}</body></html>")
+        f"<title>{e(title)} · LocalHub</title>"
+        f"<style>{CSS}</style></head><body><a class='skiplink' href='#main'>{_i18n.tr('ui.skip_content')}</a>{sidebar}<main id='main' tabindex='-1'>{body}</main>{tabbar}{_statusbar(lang)}{_DRAG_JS}</body></html>")
     # користувацька тема вигляду (app_look) перекриває дефолти, якщо модуль є
     try:
         import app_look as _look

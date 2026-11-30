@@ -12,7 +12,8 @@ from pathlib import Path
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from common import DATA, IS_LINUX, audit, e, fmt_size, head, page, run_cmd, session_ok, set_ip
+from common import (DATA, IS_LINUX, audit, e, fmt_size, head, page,
+                    read_json_compat, run_cmd, session_ok, set_ip)
 from app_backup import _backup_dir
 import i18n as _i18n
 
@@ -415,8 +416,8 @@ def _now() -> str:
 # ---------- зберігання ----------
 def _load_settings() -> dict:
     try:
-        s = json.loads(SETTINGS_FILE.read_text())
-    except (OSError, json.JSONDecodeError):
+        s = json.loads(read_json_compat(SETTINGS_FILE))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         s = {}
     if not isinstance(s, dict):
         s = {}
@@ -437,7 +438,7 @@ def _load_settings() -> dict:
 
 def _save_settings(s: dict) -> bool:
     try:
-        SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=1))
+        SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
         return True
     except OSError:
         return False
@@ -445,8 +446,8 @@ def _save_settings(s: dict) -> bool:
 
 def _load_targets() -> list:
     try:
-        d = json.loads(TARGETS_FILE.read_text())
-    except (OSError, json.JSONDecodeError):
+        d = json.loads(read_json_compat(TARGETS_FILE))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         d = {}
     targets = d.get("targets")
     if not isinstance(targets, list):
@@ -468,7 +469,8 @@ def _load_targets() -> list:
 
 def _save_targets(lst: list) -> bool:
     try:
-        TARGETS_FILE.write_text(json.dumps({"targets": lst}, ensure_ascii=False, indent=1))
+        TARGETS_FILE.write_text(json.dumps({"targets": lst}, ensure_ascii=False, indent=1),
+                                encoding="utf-8")
         return True
     except OSError:
         return False

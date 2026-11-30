@@ -126,16 +126,13 @@ def test_inject_inserts_style_before_head_close(look_env):
     out = L.inject_look(HTML)
     assert "<style id='lh-look'>" in out
     assert "--acc:#aabbcc" in out                        # перевизначення змінної
-    assert "flex-direction:row-reverse" in out           # сайдбар праворуч
-    assert ".sidegrip{inset-inline-end:auto;inset-inline-start:0}" in out  # ручка на внутрішньому краї (логічні властивості, RTL-коректно)
-    assert ".sbar{inset-inline-start:0;inset-inline-end:calc(var(--side-w,192px) + 1px)}" in out  # статус-бар не під сайдбаром (var-ширина)
     # тег стоїть до закриття head і після базового стилю
     assert out.index("<style id='lh-look'>") < out.index("</head>")
     assert out.index("<style id='lh-look'>") > out.index(".x{}")
-    # вставилось рівно один тег, решта html недоторкана
+    # One theme style plus the persisted layout, with page content preserved.
     assert out.count("lh-look") == 1
-    assert len(out) == (len(HTML) + len("<style id='lh-look'>")
-                        + len(L._look_css(L.look_load())) + len("</style>"))
+    assert "<body data-side='right' data-sbar='bottom'>" in out
+    assert "<p>привіт</p></body></html>" in out
 
 
 def test_inject_font_scale_and_sbar_top(look_env):
@@ -146,10 +143,9 @@ def test_inject_font_scale_and_sbar_top(look_env):
     assert "font-family:'JetBrains Mono'" in css
     assert "html{font-size:calc(15px * 1.2)}" in css     # 15px * масштаб (rem-база, без body-перевизначення)
     assert "font-size:18px" not in css                   # px-масштаб прибрано на користь rem
-    assert ".sbar{top:0;bottom:auto" in css
-    assert ".side{top:31px;height:calc(100vh - 31px)}" in css
-    assert "main{padding-top:53px}" in css
-    assert "@media(min-width:821px){" in css             # розкладка — тільки десктоп
+    out = L.inject_look(HTML)
+    assert "data-side='left'" in out
+    assert "data-sbar='top'" in out
 
 
 def test_inject_only_colors_no_media(look_env):
