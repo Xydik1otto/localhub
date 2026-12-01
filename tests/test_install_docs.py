@@ -65,7 +65,7 @@ class TestStartSh:
             "start.sh не перевіряє наявність fastapi у наявному venv"
 
     def test_runs_via_venv_python(self):
-        assert "exec ./venv/bin/python main.py" in _SH
+        assert "exec ./venv/bin/python supervisor.py" in _SH
 
 
 class TestStartBat:

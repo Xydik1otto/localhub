@@ -19,7 +19,9 @@ client.get('/login')
 password = (common.DATA / 'INITIAL_PASSWORD.txt').read_text(encoding='utf-8').strip()
 assert client.post('/login', data={'pw':password}, follow_redirects=False).status_code == 303
 if len(sys.argv) > 1:
-    assert client.post('/lang', data={'code':sys.argv[1]}, follow_redirects=False).status_code == 303
+    html = client.get('/login').text
+    token = re.search(r'csrf-token" content="([a-f0-9]+)', html).group(1)
+    assert client.post('/lang', data={'code':sys.argv[1]}, headers={'X-CSRF-Token':token}, follow_redirects=False).status_code == 303
 response = client.get('/login')
 language = re.search(r"<html[^>]*\blang=['\"]([^'\"]+)", response.text).group(1)
 print(json.dumps({'language':language, 'data':str(common.DATA), 'language_data':str(i18n.DATA)}))

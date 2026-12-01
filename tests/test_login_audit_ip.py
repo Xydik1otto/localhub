@@ -48,7 +48,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "load_auth", _auth)      # для set_session
     monkeypatch.setattr(main_mod, "save_auth", lambda a: None)
     # протухла IP від попереднього запиту — саме її не має підхопити audit
-    monkeypatch.setattr(common, "_last_ip", [STALE_IP])
+    common._request_ip.set(STALE_IP)
     return TestClient(main_mod.app, follow_redirects=False)
 
 

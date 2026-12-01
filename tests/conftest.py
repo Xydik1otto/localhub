@@ -23,6 +23,7 @@ _FAKE_HOME.mkdir(parents=True, exist_ok=True)
 os.environ["HOME"] = str(_FAKE_HOME)
 os.environ["USERPROFILE"] = str(_FAKE_HOME)
 os.environ["LOCALHUB_DATA_DIR"] = str(_FAKE_HOME / "localhub" / "data")
+os.environ["LOCALHUB_ALLOWED_HOSTS"] = "testserver,localhost,127.0.0.1"
 
 import i18n  # noqa: E402
 

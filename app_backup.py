@@ -295,7 +295,7 @@ _i18n.register("backup", {
 router = APIRouter()
 LOGIN = RedirectResponse("/login", 303)
 
-PRIMARY = Path("/media/user/DATA_HUB/localhub_backups")
+PRIMARY = Path(os.environ.get("LOCALHUB_BACKUP_DIR") or HOME / "localhub_backups")
 FALLBACK = HOME / "localhub_backups"
 NAME_RE = re.compile(r"^localhub-[0-9-]+\.tar\.gz$")
 CRON_MARKER = "# localhub-backup"
@@ -313,7 +313,7 @@ SCHEDULES = {
 }
 DEFAULT_SCHEDULE = "daily"
 DEFAULT_KEEP = 14
-DEFAULT_DEST = "/media/user/DATA_HUB/localhub_backups"
+DEFAULT_DEST = str(HOME / "localhub_backups")
 DEST_RE = re.compile(r"^[/\w .-]+$")
 # Windows-шляхи виду C:\backups або D:/localhub_backups — приймаються лише не на Linux
 WIN_DEST_RE = re.compile(r"^[A-Za-z]:[\\/][\w .\\/-]{0,200}$")
@@ -342,7 +342,7 @@ from pathlib import Path
 HOME = Path.home()
 DATA = Path(os.environ.get("LOCALHUB_DATA_DIR") or HOME / "localhub" / "data")
 SETTINGS = DATA / "backup_settings.json"
-DEFAULT_DEST = "/media/user/DATA_HUB/localhub_backups"
+DEFAULT_DEST = str(HOME / "localhub_backups")
 DEFAULT_KEEP = 14
 # B7: секрети не мають потрапляти в архів — auth.json (хеш пароля + HMAC-секрет
 # сесій) і INITIAL_PASSWORD.txt (відкритий початковий пароль). Після рестору
@@ -403,8 +403,10 @@ def _tar_bin():
 def main():
     keep, dest = load_settings()
     d = backup_dir(dest)
-    name = "localhub-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".tar.gz"
+    name = "localhub-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".tar.gz"
     out = d / name
+    fd = os.open(out, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(fd)
     ok, err = False, ""
     tar = _tar_bin()
     if tar and DATA == HOME / "localhub" / "data":
@@ -519,6 +521,8 @@ def _py_tar_gz(home: Path, dest: Path, data_dir=None) -> None:
 
 def _build_backup_archive(home: Path, dest: Path, data_dir=None) -> tuple:
     """Архів home/localhub/data -> dest (tar.gz) без секретних файлів; (ok, err)."""
+    fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(fd)
     tar = _tar_bin()
     if tar and (data_dir is None or Path(data_dir) == home / "localhub" / "data"):
         # tar є (Linux завжди, Windows 10+ має tar.exe у System32)
@@ -541,7 +545,7 @@ def _build_backup_archive(home: Path, dest: Path, data_dir=None) -> tuple:
 
 def _make_backup():
     d = _backup_dir()
-    name = "localhub-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".tar.gz"
+    name = "localhub-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".tar.gz"
     dest = d / name
     try:
         ok, err = _build_backup_archive(HOME, dest, DATA)

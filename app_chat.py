@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """LocalHub v2 — повноцінний чат з локальними LLM (Ollama): NDJSON-стрімінг,
 пресети системних промптів, історія розмов у JSON, бічна панель розмов."""
-import json, threading, uuid
+import json, re, threading, time, uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.request import Request as _Req, urlopen as _urlopen
 
@@ -12,6 +13,54 @@ from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse,
 from common import DATA, OLLAMA, audit, e, head, ollama_api, page, read_json_compat, session_ok, set_ip
 
 import i18n as _i18n
+
+_i18n.register('chat', {
+    'unavailable_model': {'uk': '{model} (недоступна для чату)', 'en': '{model} (unavailable for chat)',
+        'zh': '{model}（无法用于聊天）', 'hi': '{model} (चैट के लिए उपलब्ध नहीं)',
+        'es': '{model} (no disponible para chat)', 'fr': '{model} (indisponible pour le chat)',
+        'ar': '{model} (غير متاح للدردشة)', 'pt': '{model} (indisponível para chat)',
+        'de': '{model} (für Chat nicht verfügbar)', 'ja': '{model}（チャットに利用できません）'},
+    'no_chat_models': {'uk': 'Немає моделей із підтримкою чату', 'en': 'No chat-capable models',
+        'zh': '没有支持聊天的模型', 'hi': 'चैट-सक्षम मॉडल नहीं हैं', 'es': 'No hay modelos compatibles con chat',
+        'fr': 'Aucun modèle compatible avec le chat', 'ar': 'لا توجد نماذج تدعم الدردشة',
+        'pt': 'Sem modelos compatíveis com chat', 'de': 'Keine chatfähigen Modelle', 'ja': 'チャット対応モデルがありません'},
+})
+_CAP_CACHE = {}
+_CAP_LOCK = threading.Lock()
+
+
+def _can_chat(model):
+    """Use Ollama capabilities; support older servers without that field."""
+    name = model.get('name', '')
+    key = (OLLAMA, name, model.get('digest'), model.get('modified_at'))
+    with _CAP_LOCK:
+        cached = _CAP_CACHE.get(key)
+    if cached and time.monotonic() - cached[0] < 60:
+        return cached[1]
+    info = model
+    if not isinstance(info.get('capabilities'), list):
+        info = ollama_api('/api/show', 'POST', {'model': name}, timeout=2) or {}
+    capabilities = info.get('capabilities')
+    if isinstance(capabilities, list):
+        supported = 'completion' in capabilities
+    else:
+        family = str((info.get('details') or model.get('details') or {}).get('family', '')).lower()
+        pooling = any(str(k).endswith('.pooling_type') for k in (info.get('model_info') or {}))
+        supported = not (pooling or 'bert' in family or re.search(r'embed|rerank', name, re.I))
+    with _CAP_LOCK:
+        if len(_CAP_CACHE) >= 512:
+            _CAP_CACHE.clear()
+        _CAP_CACHE[key] = (time.monotonic(), bool(supported))
+    return bool(supported)
+
+
+def chat_models():
+    tags = ollama_api('/api/tags', timeout=2) or {}
+    installed = [m for m in tags.get('models', []) if isinstance(m, dict) and m.get('name')]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        supported = list(pool.map(_can_chat, installed))
+    eligible = [m for m, ok in zip(installed, supported) if ok]
+    return [str(m['name']) for m in sorted(eligible, key=lambda m: (int(m.get('size') or 0), str(m['name'])))]
 
 # ---------- i18n: ключі модуля chat (реєстрація на рівні імпорту) ----------
 # Не мігрується свідомо: системні промпти/назви DEFAULT_PRESETS (сіда
@@ -429,12 +478,7 @@ def _chat_tab(req, presets, open_id):
     tr = lambda k: _i18n.tr(k, lang)  # noqa: E731 — короткий локальний alias
     convs = load_history()
     conv = next((c for c in convs if c["id"] == open_id), None) if open_id else None
-    models = []
-    tags = ollama_api("/api/tags", timeout=8)
-    if tags:
-        for m in tags.get("models", []):
-            if isinstance(m, dict) and m.get("name"):
-                models.append(str(m["name"]))
+    models = chat_models()
 
     # --- бічна панель розмов ---
     items = ""
@@ -462,10 +506,10 @@ def _chat_tab(req, presets, open_id):
         sel = " selected" if conv and conv.get("model") == m else ""
         mopts += f"<option value='{e(m)}'{sel}>{e(m)}</option>"
     if conv and conv.get("model") and conv["model"] not in models:
-        mopts += (f"<option value='{e(conv['model'])}' selected>"
-                  f"{e(tr('chat.model_not_installed').format(model=conv['model']))}</option>")
+        mopts += (f"<option value='' selected disabled>"
+                  f"{e(tr('chat.unavailable_model').format(model=conv['model']))}</option>")
     if not mopts:
-        mopts = f"<option value=''>{e(tr('chat.no_models'))}</option>"
+        mopts = f"<option value=''>{e(tr('chat.no_chat_models'))}</option>"
     popts = f"<option value=''>{e(tr('chat.no_preset'))}</option>"
     for p in presets:
         sel = " selected" if conv and conv.get("preset") == p["id"] else ""
@@ -498,7 +542,7 @@ def _chat_tab(req, presets, open_id):
             + f"<div id='chatbox'>{msgs_html}</div>"
             + f"<form onsubmit='return false' style='display:flex;gap:8px;margin-top:10px;align-items:flex-end'>"
             + f"<textarea id='msginp' rows='3' placeholder='{e(tr('chat.ph_msg'))}' style='flex:1'></textarea>"
-            + f"<button id='sendbtn' type='button'>{e(tr('chat.send'))}</button></form>"
+            + f"<button id='sendbtn' type='button'{' disabled' if not models else ''}>{e(tr('chat.send'))}</button></form>"
             + f"<p class='mut' style='font-size:12px;margin:8px 0 0'>{e(tr('chat.hint_sys'))}</p>"
             + f"</div></div>"
             + f"<script>{_chat_js_data(open_id if conv else '', conv['msgs'] if conv else [])}</script>")
@@ -586,7 +630,10 @@ async function send(){
   try{
     const resp = await fetch('/chat/send', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({model: model, messages: payload(), temp: curPreset() ? curPreset().temp : null})});
-    if(!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
+    if(!resp.ok || !resp.body){
+      if(resp.status===400){const detail=await resp.json();if(detail.error==='unsupported_model')throw new Error(T_PICK)}
+      throw new Error('HTTP ' + resp.status);
+    }
     const reader = resp.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -664,6 +711,8 @@ async def chat_send(req: Request):
     messages = _clean_msgs(d.get("messages"))
     if not model or not messages:
         return JSONResponse({"error": "потрібні model та messages"}, status_code=400)
+    if model not in chat_models():
+        return JSONResponse({'error': 'unsupported_model'}, status_code=400)
     payload = {"model": model, "messages": messages, "stream": True}
     temp = d.get("temp")
     if isinstance(temp, (int, float)) and 0.0 <= float(temp) <= 2.0:

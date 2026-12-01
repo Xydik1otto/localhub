@@ -165,6 +165,8 @@ def admin_cookie():
 
 
 def guest_cookie(allowed=("/datasets",)):
+    (common.DATA / 'users.json').write_text(json.dumps({'users': [
+        {'name': 'тест-гість', 'enabled': True, 'allowed': list(allowed)}]}), encoding='utf-8')
     return signed_token({"who": "тест-гість", "role": "guest",
                          "allowed": list(allowed), "exp": time.time() + 3600})
 

@@ -1888,7 +1888,9 @@ async def datasets_hf_start(req: Request, repo: str = Form(""), mode: str = Form
         cfg, _, split = cfg_split.partition("|")
         cfg, split = cfg or "default", split or "train"
         limit = min(max(int(limit), 10), 100000)
-        dest = DATASETS_DIR / f"{safe}__{re.sub(r'[^\w-]', '_', cfg)}_{re.sub(r'[^\w-]', '_', split)}_sample.jsonl"
+        cfg_name = re.sub(r'[^\w-]', '_', cfg)
+        split_name = re.sub(r'[^\w-]', '_', split)
+        dest = DATASETS_DIR / f"{safe}__{cfg_name}_{split_name}_sample.jsonl"
         jid = _job_new("sample", _i18n.tr("datasets.job_sample").format(
             repo=repo, what=f"{cfg}/{split}"), total=int(limit))
         threading.Thread(target=_rows_sample_worker,

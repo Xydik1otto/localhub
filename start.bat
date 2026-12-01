@@ -13,13 +13,13 @@ if errorlevel 1 goto err
 goto run
 :deps
 rem Залежності ставимо саме в цей venv: venv\Scripts\python.exe -m pip
-venv\Scripts\python.exe -c "import importlib.util as u; import sys; sys.exit(0 if u.find_spec('fastapi') and u.find_spec('uvicorn') and u.find_spec('yaml') and (u.find_spec('multipart') or u.find_spec('python_multipart')) else 1)" >nul 2>&1
+venv\Scripts\python.exe -c "import importlib.util as u; import sys; sys.exit(0 if u.find_spec('fastapi') and u.find_spec('uvicorn') and u.find_spec('yaml') and u.find_spec('cryptography') and (u.find_spec('multipart') or u.find_spec('python_multipart')) else 1)" >nul 2>&1
 if not errorlevel 1 goto run
 echo Залежностей у venv немає. Ставлю: venv\Scripts\python.exe -m pip install -r requirements.txt
 venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 goto err
 :run
-venv\Scripts\python.exe main.py
+venv\Scripts\python.exe supervisor.py
 exit /b 0
 :err
 echo Помилка встановлення залежностей. Дивись README.md, розділ Встановлення.

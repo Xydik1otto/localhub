@@ -1,0 +1,17 @@
+# Copy to ~/.config/localhub.cfg, or set LOCALHUB_CFG to your copy.
+[server]
+host_ip = 127.0.0.1
+ssh_port = 22
+label = LocalHub
+ollama_url = http://127.0.0.1:11434
+# home = /srv/localhub
+# stacks_dir = /srv/localhub/stacks
+# disk_paths = /,/srv/storage
+# Explicit dashboard restart permissions; empty means no containers permitted.
+docker_whitelist =
+
+[containers]
+# Set these only if using service password reset on your own containers.
+# grafana = your-grafana-container
+# dockge = your-dockge-container
+# open-webui = your-openwebui-container

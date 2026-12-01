@@ -989,11 +989,12 @@ Continue.dev: apiBase "http://{HOST_IP}:{PROXY_PORT}/v1"</pre>
     # --- симуляція ---
     opts = "".join(f"<option value='{e(m.get('name', ''))}'>{e(m.get('name', ''))}</option>"
                    for m in (ollama_models_cached() or {}).get("models", []))
+    empty_option = "<option value=''>" + _i18n.tr('swap.sim_pick') + '</option>' if not opts else ''
     sim_card = f"""
 <h2>{_i18n.tr('swap.sim_h2')}</h2>
 <div class='card'>
 <form method='post' action='/swap/simulate' style='display:flex;gap:10px;flex-wrap:wrap'>
-<select name='model' data-tip='{e(_i18n.tr('swap.sim_tip'))}'>{'<option value=\"\">' + _i18n.tr('swap.sim_pick') + '</option>' if not opts else ''}{opts}</select>
+<select name='model' data-tip='{e(_i18n.tr('swap.sim_tip'))}'>{empty_option}{opts}</select>
 <button class='gray'>{_i18n.tr('swap.sim_btn')}</button>
 </form>
 <p class='mut' style='font-size:12px;margin:8px 0 0'>{_i18n.tr('swap.sim_desc')}</p>

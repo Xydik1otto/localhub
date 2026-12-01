@@ -17,6 +17,14 @@ from common import (CSS, audit, check_pw, e, fmt_size, get_services, head,
                     set_session, DOCKER_WHITELIST)
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+from web_security import WebSecurity
+app.add_middleware(WebSecurity)
+
+
+@app.get('/healthz')
+def healthz():
+    return {'status': 'ok', 'boot_id': os.environ.get('LOCALHUB_BOOT_ID', ''),
+            'pid': os.getpid(), 'version': common.PANEL_VERSION}
 
 # ---- підключення модулів-роутерів ----
 ssh_summary = None
@@ -87,10 +95,12 @@ except Exception as ex:
 for _mod in ("app_uptime", "app_smart", "app_serviceupd", "app_swap", "app_apigw",
              "app_rag", "app_chat", "app_proxy", "app_notify", "app_usage",
              "app_users", "app_composer", "app_pwa", "app_offsite", "app_datasets",
-             "app_console", "app_creds", "app_docker", "app_menu", "app_genlog", "app_look"):
+             "app_console", "app_creds", "app_docker", "app_menu", "app_genlog", "app_look", "app_setup"):
     try:
         _m = __import__(_mod)
         app.include_router(_m.router)
+        if _mod == 'app_creds':
+            app.add_exception_handler(_m.VaultError, _m.vault_error_response)
     except Exception as ex:
         print(_mod, "not loaded:", ex)
 
@@ -126,6 +136,11 @@ def login_form(req: Request):
 
 @app.post("/login")
 def login(req: Request, pw: str = Form("")):
+    with common.AUTH_LOCK:
+        return _login(req, pw)
+
+
+def _login(req: Request, pw: str):
     # set_ip до audit-викликів: без нього audit писав би протухлу _last_ip
     # від попереднього запиту (login_ok/login_fail/login_lockout без IP клієнта).
     set_ip(req)
@@ -189,7 +204,7 @@ def dash(req: Request):
     except Exception:
         upt_s = "—"
     disk_html = ""
-    for mp in ("/", "/media/user/DATA_HUB"):
+    for mp in common.DISK_PATHS:
         try:
             t, u, _ = shutil.disk_usage(mp); pct = round(u / t * 100)
             cls = "g" if pct < 80 else ("w" if pct < 92 else "b")
@@ -455,9 +470,17 @@ def set_lang_route(code: str = Form("")):
 
 if __name__ == "__main__":
     import uvicorn
-    # на Windows прив'язка до конкретного LAN-IP може не вдатися (брандмауер,
-    # відсутність адреси на інтерфейсі) — слухаємо всі інтерфейси; те саме,
-    # якщо IP не налаштовано (дефолт 127.0.0.1)
-    bind_host = ("0.0.0.0" if (common.IS_WINDOWS or common.HOST_IP == "127.0.0.1")
-                 else common.HOST_IP)
-    uvicorn.run(app, host=bind_host, port=8090, log_level="warning")
+    bind_host = os.environ.get('LOCALHUB_BIND_HOST') or common.HOST_IP
+    config = uvicorn.Config(app, host=bind_host, port=int(os.environ.get('LOCALHUB_PORT', '8090')), log_level='warning')
+    server = uvicorn.Server(config)
+    if os.environ.get('LOCALHUB_STOP_FILE'):
+        import threading
+        def watch_stop():
+            stop_file = Path(os.environ['LOCALHUB_STOP_FILE'])
+            while not server.should_exit:
+                if stop_file.exists():
+                    server.should_exit = True
+                    return
+                time.sleep(.25)
+        threading.Thread(target=watch_stop, daemon=True, name='lh-graceful-stop').start()
+    server.run()

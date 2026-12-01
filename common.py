@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """LocalHub v2 — спільний каркас: auth, конфіг, хелпери, стилі, layout."""
-import base64, hashlib, hmac, html, json, os, re, secrets, socket, subprocess, time
+import base64, hashlib, hmac, html, json, os, re, secrets, socket, subprocess, threading, time
 from datetime import datetime, timezone
+from contextvars import ContextVar
 from pathlib import Path
 
 from fastapi import HTTPException, Request
@@ -10,12 +11,15 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 import i18n as _i18n
 
 from data_paths import DATA
+from json_store import write_json
 
 HOME = Path.home()
-DATA.mkdir(parents=True, exist_ok=True)
+DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+if os.name != 'nt':
+    DATA.chmod(0o700)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
-PANEL_VERSION = "0.2.21"
+PANEL_VERSION = "0.3.0-beta.1"
 PROCESS_T0 = time.time()          # для аптайму в статус-барі
 
 # ---------- крос-платформа ----------
@@ -59,10 +63,10 @@ SERVICES_FILE = DATA / "services.json"
 DATASETS_DIR = DATA / "datasets"
 DATASETS_DIR.mkdir(exist_ok=True)
 KEYS_FILE = HOME / ".ssh" / "authorized_keys"
-OLLAMA = "http://127.0.0.1:11434"
 # IP/SSH-порт сервера читаються з localhub.cfg (поза репозиторієм) або env;
 # у коді — нейтральні дефолти, щоб у відкритому репозиторії не було адрес машини.
 import configparser as _cp
+import ipaddress
 
 def _load_cfg():
     cfg = _cp.ConfigParser()
@@ -70,7 +74,7 @@ def _load_cfg():
                  Path.home() / ".config" / "localhub.cfg"):
         try:
             if cand and cand.exists():
-                cfg.read(cand)
+                cfg.read(cand, encoding="utf-8")
                 return cfg
         except OSError:
             continue
@@ -81,13 +85,39 @@ HOST_IP = os.environ.get("LOCALHUB_HOST_IP") or _cfg.get("server", "host_ip", fa
 SSH_PORT = os.environ.get("LOCALHUB_SSH_PORT") or _cfg.get("server", "ssh_port", fallback="22")
 HOST_LABEL = _cfg.get("server", "label", fallback="local server")
 HOST_HOME = Path(_cfg.get("server", "home", fallback=str(Path.home())))
-LAN_RE = re.compile(r"^192\.168\.\d+\.\d+$|^127\.\d+\.\d+\.\d+$|^::1$")
+STACKS_DIR = Path(os.environ.get("LOCALHUB_STACKS_DIR") or _cfg.get(
+    "server", "stacks_dir", fallback=str(HOST_HOME / "infra"))).expanduser().resolve()
+OLLAMA = (os.environ.get("LOCALHUB_OLLAMA_URL") or _cfg.get(
+    "server", "ollama_url", fallback="http://127.0.0.1:11434")).rstrip("/")
+PROFILE_FILE = DATA / "profile.json"
+
+
+def server_label():
+    try:
+        label = json.loads(PROFILE_FILE.read_text(encoding="utf-8")).get("label", "")
+        return str(label)[:80] or HOST_LABEL
+    except (OSError, ValueError, AttributeError):
+        return HOST_LABEL
+DISK_PATHS = tuple(p.strip() for p in (os.environ.get('LOCALHUB_DISK_PATHS') or
+    _cfg.get('server', 'disk_paths', fallback=Path.home().anchor or '/')).split(',') if p.strip())
+
+
+class _LocalAddresses:
+    def match(self, address):
+        try:
+            ip = ipaddress.ip_address(address)
+            networks = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '::1/128', 'fc00::/7')
+            return any(ip in ipaddress.ip_network(n) for n in networks)
+        except ValueError:
+            return False
+
+
+LAN_RE = _LocalAddresses()
 
 # білий список рестарту з дашборда; фактичні імена стеків — у localhub.cfg (server.docker_whitelist, через кому)
 _whitelist_cfg = [x.strip() for x in (_cfg.get("server", "docker_whitelist", fallback="").split(",")
                                       if _cfg.get("server", "docker_whitelist", fallback="") else [])]
-DOCKER_WHITELIST = {"glances", "infra-dockge-1", "infra-cloudbeaver-1", "open-webui",
-                    "homepage"} | set(_whitelist_cfg)
+DOCKER_WHITELIST = set(_whitelist_cfg)
 KEY_RE = re.compile(r"^(ssh-(ed25519|rsa)|ecdsa-sha2-\S+|sk-(ssh-ed25519|ssh-rsa)@openssh\.com) [A-Za-z0-9+/=]+( \S.*)?$")
 
 # ---------- auth ----------
@@ -104,18 +134,27 @@ def read_json_compat(path):
     except UnicodeDecodeError:
         return data.decode("cp1251")
 
+AUTH_LOCK = threading.RLock()
+
+
 def load_auth():
+    with AUTH_LOCK:
+        return _load_auth_unlocked()
+
+
+def _load_auth_unlocked():
     if not AUTH_FILE.exists():
         pw = "lh-" + secrets.token_urlsafe(9)
         salt = secrets.token_bytes(16)
         h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000)
-        AUTH_FILE.write_text(json.dumps({"salt": salt.hex(), "hash": h.hex(),
-            "fails": 0, "locked_until": 0, "secret": secrets.token_hex(32)}), encoding='utf-8')
+        write_json(AUTH_FILE, {"salt": salt.hex(), "hash": h.hex(),
+            "fails": 0, "locked_until": 0, "secret": secrets.token_hex(32),
+            "setup_required": True}, private=True)
         (DATA / "INITIAL_PASSWORD.txt").write_text(pw + "\n", encoding='utf-8')
         os.chmod(DATA / "INITIAL_PASSWORD.txt", 0o600)
     return json.loads(read_json_compat(AUTH_FILE))
 
-def save_auth(a): AUTH_FILE.write_text(json.dumps(a), encoding='utf-8')
+def save_auth(a): write_json(AUTH_FILE, a, private=True)
 
 def check_pw(pw, a):
     return hmac.compare_digest(
@@ -124,15 +163,24 @@ def check_pw(pw, a):
 def sign(payload, secret):
     return base64.urlsafe_b64encode(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest()).decode()
 
-def session_ok(req):
+def session_payload(req):
     a = load_auth()
     tok = req.cookies.get("lh_session", "") or req.cookies.get("lh_guest", "")
-    if not tok or "." not in tok: return False
+    if not tok or len(tok) > 8192 or "." not in tok: return {}
     payload, sig = tok.rsplit(".", 1)
-    if not hmac.compare_digest(sign(payload, a["secret"]), sig): return False
-    try: d = json.loads(base64.urlsafe_b64decode(payload))
-    except Exception: return False
-    if d.get("exp", 0) <= time.time(): return False
+    try:
+        if not hmac.compare_digest(sign(payload, a["secret"]), sig): return {}
+        d = json.loads(base64.urlsafe_b64decode(payload))
+        if not isinstance(d, dict) or not float(d.get('exp', 0)) > time.time(): return {}
+    except (ValueError, TypeError, UnicodeError):
+        return {}
+    return d
+
+
+def session_ok(req):
+    d = session_payload(req)
+    if not d:
+        return False
     # --- multiuser: гості (role=guest) — перевірка доступу за шляхом ---
     if d.get("role") == "guest":
         path = req.url.path
@@ -145,8 +193,8 @@ def session_ok(req):
                         ok_user = bool(u.get("enabled", True))
                         if u.get("allowed") is not None: allowed = u["allowed"]
                         break
-            except Exception:
-                ok_user = True  # users.json недоступний — довіряємо payload
+            except (OSError, ValueError, AttributeError, TypeError):
+                ok_user = False
             if not ok_user:
                 raise HTTPException(status_code=303, headers={"Location": "/users/guest-login"})
             if not any(path == p or path.startswith(p.rstrip("/") + "/")
@@ -161,16 +209,17 @@ def set_session(resp):
     resp.set_cookie("lh_session", f"{payload}.{sign(payload, a['secret'])}", httponly=True, samesite="strict", max_age=12 * 3600)
     return resp
 
-_last_ip = ["?"]
+_request_ip = ContextVar('localhub_request_ip', default='?')
 
 def audit(action, detail=""):
     with AUDIT_FILE.open("a") as f:
         f.write(json.dumps({"t": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                            "ip": _last_ip[0], "action": action, "detail": detail}) + "\n")
+                            "ip": _request_ip.get(), "action": action, "detail": detail}) + "\n")
 
 def set_ip(req):
-    _last_ip[0] = req.client.host if req.client else "?"
-    return _last_ip[0]
+    address = req.client.host if req.client else '?'
+    _request_ip.set(address)
+    return address
 
 # ---------- helpers ----------
 def e(s): return html.escape(str(s), quote=True)
@@ -243,24 +292,15 @@ def docker_ps_cached(ttl=10):
 
 def fmt_size(b): return f"{b/2**30:.1f} {_i18n.tr('unit.gb')}"
 
-DEFAULT_SERVICES = [
-    {"name": "Cockpit", "url": f"https://{HOST_IP}:9090", "port": 9090, "group": "Панель керування", "desc": "Система, диски, сервіси, оновлення"},
-    {"name": "Dockge", "url": f"http://{HOST_IP}:5001", "port": 5001, "group": "Панель керування", "desc": "Docker-стеки"},
-    {"name": "Open WebUI", "url": f"http://{HOST_IP}:3001", "port": 3001, "group": "ШІ", "desc": "Чат з локальними моделями"},
-    {"name": "Homepage", "url": f"http://{HOST_IP}:8080", "port": 8080, "group": "Панель керування", "desc": "Дашборд сервісів"},
-    {"name": "Cloudbeaver", "url": f"http://{HOST_IP}:8978", "port": 8978, "group": "Панель керування", "desc": "Керування базами даних"},
-    {"name": "AdGuard Home", "url": f"http://{HOST_IP}:3000", "port": 3000, "group": "Панель керування", "desc": "DNS, блокування реклами"},
-    {"name": "Glances", "url": f"http://{HOST_IP}:61208", "port": 61208, "group": "Моніторинг", "desc": "CPU/RAM/GPU/мережа"},
-    {"name": "Ollama API", "url": f"http://{HOST_IP}:11434", "port": 11434, "group": "ШІ", "desc": "OpenAI-сумісний API"},
-    {"name": "LocalHub", "url": f"http://{HOST_IP}:8090", "port": 8090, "group": "Панель керування", "desc": "Ця панель"},
-]
+DEFAULT_SERVICES = []
+
 
 def get_services():
     if not SERVICES_FILE.exists():
         SERVICES_FILE.write_text(json.dumps(DEFAULT_SERVICES, ensure_ascii=False, indent=1), encoding='utf-8')
     return json.loads(read_json_compat(SERVICES_FILE))
 
-def save_services(lst): SERVICES_FILE.write_text(json.dumps(lst, ensure_ascii=False, indent=1), encoding='utf-8')
+def save_services(lst): write_json(SERVICES_FILE, lst)
 
 # ---------- UI ----------
 CSS = """
@@ -522,7 +562,7 @@ def _statusbar(lang) -> str:
                "net": json.dumps(_i18n.tr("ui.net_err", lang), ensure_ascii=False)}
     bar = "<span class='acc-bar'></span>" if st.get("newer") else ""
     return (f"<footer class='sbar'>{bar}"
-            f"<span class='sb-l'><b>v{e(PANEL_VERSION)}</b> · {_i18n.tr('sb.stable', lang)}"
+            f"<span class='sb-l'><b>v{e(PANEL_VERSION)}</b> · {'beta' if '-' in PANEL_VERSION else _i18n.tr('sb.stable', lang)}"
             f"<span class='mut'> · {_i18n.tr('sb.uptime', lang)} {_uptime_str()}</span></span>"
             f"<span class='sb-r' id='sbupd'>{e(upd) if not tag else upd}</span></footer>"
             + _UPD_JS % js_vals)
@@ -596,7 +636,7 @@ def page(title, body, active="/"):
     switcher = (f"<form class='langform' method='post' action='/lang' style='margin-top:10px;padding:0 6px'>"
                 f"<select name='code' aria-label='{e(_i18n.tr('ui.language', lang))}' onchange='this.form.submit()' style='width:100%;font-size:0.8333rem'>{LANGS_UI(lang)}</select></form>")
     sidebar = (f"<div class='side' id='side'><div class='sidegrip' role='separator' tabindex='0' aria-orientation='vertical' aria-valuemin='150' aria-valuemax='380' aria-valuenow='192' aria-label='{e(_i18n.tr('ui.resize_sidebar', lang))}'></div>"
-               f"<div class='logo'>LocalHub<small>{e(HOST_LABEL)}</small></div>{nav}"
+               f"<div class='logo'>LocalHub<small>{e(server_label())}</small></div>{nav}"
                f"{switcher}<div class='foot'>{_i18n.tr('app.lan_note', lang)}</div></div>")
     # мобільна нижня панель: 4 головні + «Ще» (посилання на /menu)
     _tabs = [("/", "nav.dash"), ("/console", "nav.console"),

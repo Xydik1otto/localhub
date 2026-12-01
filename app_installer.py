@@ -633,8 +633,8 @@ router = APIRouter()
 INSTALLS_DIR = DATA / "installs"
 INSTALLS_DIR.mkdir(parents=True, exist_ok=True)
 INDEX_FILE = INSTALLS_DIR / "index.json"
-from common import HOST_HOME  # база для infra-стеків (не репозиторій)
-INFRA_DIR = HOST_HOME / "infra" / "installs"
+from common import STACKS_DIR
+INFRA_DIR = STACKS_DIR / "installs"
 MAX_UPLOAD = 5 * 2**20  # 5 МБ
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
 REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")

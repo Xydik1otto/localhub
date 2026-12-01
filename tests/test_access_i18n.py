@@ -109,7 +109,8 @@ class TestUsersOptions:
         html = TestClient(users_app).get("/users").text
         labels = dict(_allowed_options(html))
         assert labels["/services"] == i18n.tr("nav.services")
-        assert labels["/alerts"] == i18n.tr("nav.alerts")
+        assert labels["/chat"] == i18n.tr("nav.chat")
+        assert "/alerts" not in labels  # monitoring configuration is admin-only
 
     def test_option_labels_translated_ar(self, users_env, monkeypatch, tmp_path):
         lang_file = tmp_path / "lang_ar.json"
@@ -123,7 +124,8 @@ class TestUsersOptions:
                 f"сорий ключ в ar: {value!r} / {label!r}"
         labels = dict(opts)
         assert labels["/services"] == i18n.tr("nav.services", "ar")
-        assert labels["/alerts"] == i18n.tr("nav.alerts", "ar")
+        assert labels["/chat"] == i18n.tr("nav.chat", "ar")
+        assert "/alerts" not in labels
 
     def test_add_stores_paths_not_keys(self, users_env):
         c = TestClient(users_app)

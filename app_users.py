@@ -84,7 +84,9 @@ def _pin_ok(u: dict, pin: str, auth_salt: str) -> tuple:
 ALWAYS_OK = ("/users/guest-login", "/users/login", "/users/guest-denied", "/lang")
 # NAV-кортеж = (шлях, ключ назви, іконка): беремо ШЛЯХ і пару шлях/ключ —
 # сирі ключі 'nav.*' у value/label опцій і в allowed гостя не мають сенсу
-NAV_ITEMS = [(p, k) for (p, k, _) in NAV if p != "/"]  # розділи, які можна видавати гостю
+_GUEST_SECTIONS = {'/services', '/disks', '/uptime', '/stats', '/models', '/swap',
+                   '/catalog', '/bench', '/datasets', '/genlog', '/chat', '/rag', '/usage', '/pwa'}
+NAV_ITEMS = [(p, k) for (p, k, _) in NAV if p in _GUEST_SECTIONS]
 NAV_PATHS = [p for p, _ in NAV_ITEMS]
 NAME_RE = re.compile(r"^[\w \-'.\u0400-\u04FF]{1,32}$")
 

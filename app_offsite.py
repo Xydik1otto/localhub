@@ -698,9 +698,10 @@ def _stats_tables(entries: list) -> str:
     recent = list(reversed(entries[-15:]))
     rows = ""
     for x in recent:
+        badge = "<span class='ok'>ok</span>" if x.get('ok') else "<span class='err'>fail</span>"
         rows += (f"<tr><td>{e(_fmt_when_left(x.get('t', '')))}</td>"
                  f"<td>{e(str(x.get('target', '')))}</td>"
-                 f"<td>{'<span class=\'ok\'>ok</span>' if x.get('ok') else '<span class=\'err\'>fail</span>'}"
+                 f"<td>{badge}"
                  f"{(' — ' + e(str(x.get('err', ''))[:120])) if x.get('err') and not x.get('ok') else ''}</td>"
                  f"<td>{x.get('files', 0)}</td><td>{fmt_size(x.get('bytes', 0) or 0)}</td></tr>")
     if not rows:

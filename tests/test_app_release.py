@@ -13,12 +13,14 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app_release as R
+import release_manager
 
 
 def test_apply_release_copies_offline_assets_and_preserves_data(tmp_path, monkeypatch):
     archive = io.BytesIO()
     files = {
         "main.py": b"# updated code",
+        "common.py": b"# core",
         "data_paths.py": b"# shared paths",
         "vendor/qrcode.min.js": b"offline QR",
         "vendor/qrcodejs-LICENSE.txt": b"MIT notice",
@@ -39,13 +41,18 @@ def test_apply_release_copies_offline_assets_and_preserves_data(tmp_path, monkey
     (target / "data").mkdir(parents=True)
     (target / "data/auth.json").write_bytes(b"existing credentials")
     monkeypatch.setattr(R, "APP_DIR", target)
+    monkeypatch.setattr(R, 'DATA', tmp_path / 'runtime')
+    monkeypatch.setattr(release_manager, 'preflight', lambda *a: None)
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     monkeypatch.setattr(R, "_urlopen", lambda *a, **kw: archive)
     count, error = R._apply_tag("owner/repo", "v1")
-    assert not error and count == 8
+    assert not error and count == 9
+    transaction = R._manager().status()
+    stage = R._manager()._workspace(transaction) / 'stage'
+    assert not (target / 'main.py').exists()
     for name, content in files.items():
         if not name.startswith("data/"):
-            assert (target / name).read_bytes() == content
+            assert (stage / name).read_bytes() == content
     assert (target / "data/auth.json").read_bytes() == b"existing credentials"
     assert not (target / "data/evil.py").exists()
     assert not list(tmp_path.glob("lh_release_*"))
@@ -69,6 +76,16 @@ def test_vparts_and_newer():
     assert R._is_newer("v0.10") is True          # 0.10 > 0.2 числово
     assert R._is_newer("v0.1.9") is False
     assert R._is_newer("v1.0") is True
+
+
+def test_prerelease_ordering(monkeypatch):
+    monkeypatch.setattr(R, 'APP_VERSION', '0.3.0-beta.1')
+    assert R._is_newer('v0.3.0')
+    assert R._is_newer('v0.3.0-beta.2')
+    assert R._is_newer('v0.3.0-rc.1')
+    assert not R._is_newer('v0.3.0-alpha.9')
+    assert not R._is_newer('v0.3.0-beta.1+build.2')
+    assert not R._is_newer('invalid')
 
 
 # ---------- вікно автооновлення ----------

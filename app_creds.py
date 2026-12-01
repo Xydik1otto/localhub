@@ -5,23 +5,27 @@
 без консолі, кнопка «скинути пароль» виконує офіційну CLI-процедуру.
 
 Принципи:
-- data/secrets/ — 0o700, passwords.json — 0o600 (XOR-обфускація at-rest);
+- data/secrets/ — 0o700, passwords.v2.enc — 0o600 (Fernet);
 - у HTML пароль ніколи не виводиться відкритим текстом;
 - кожна дія пишеться в audit.
 """
 import json
+import base64
 import os
 import re
 import secrets
 import subprocess
 import tempfile
 from pathlib import Path
+from cryptography.fernet import Fernet, InvalidToken
+from json_store import write_bytes
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import i18n as _i18n
-from common import audit, e, head, page, session_ok, set_ip
+import common
+from common import DATA, audit, e, head, page, session_ok, set_ip
 
 # ---------- i18n: ключі модуля creds (реєстрація на рівні імпорту) ----------
 _i18n.register("creds", {
@@ -70,16 +74,16 @@ _i18n.register("creds", {
               "es": "Aún no hay entradas", "fr": "Aucune entrée pour l'instant",
               "ar": "لا توجد إدخالات بعد", "pt": "Ainda não há registos",
               "de": "Noch keine Einträge", "ja": "まだ登録はありません"},
-    "note": {"uk": "Файл: data/secrets/passwords.json (XOR-обфускація, права 0600/0700). «Скинути» виконує офіційну CLI-процедуру сервісу і одразу оновлює запис тут.",
-             "en": "File: data/secrets/passwords.json (XOR obfuscation, permissions 0600/0700). “Reset” runs the service's official CLI procedure and updates the entry here immediately.",
-             "zh": "文件：data/secrets/passwords.json（XOR 混淆，权限 0600/0700）。「重置」执行该服务的官方 CLI 流程，并立即更新此处的条目。",
-             "hi": "फ़ाइल: data/secrets/passwords.json (XOR ऑब्फ़स्केशन, अनुमतियाँ 0600/0700)। «रीसेट» सेवा की आधिकारिक CLI प्रक्रिया चलाता है और यहाँ प्रविष्टि तुरंत अपडेट करता है।",
-             "es": "Archivo: data/secrets/passwords.json (ofuscación XOR, permisos 0600/0700). «Restablecer» ejecuta el procedimiento CLI oficial del servicio y actualiza la entrada aquí de inmediato.",
-             "fr": "Fichier : data/secrets/passwords.json (obfuscation XOR, droits 0600/0700). « Réinitialiser » exécute la procédure CLI officielle du service et met à jour l'entrée ici immédiatement.",
-             "ar": "الملف: data/secrets/passwords.json (تعمية XOR، الأذونات 0600/0700). «إعادة التعيين» ينفّذ إجراء CLI الرسمي للخدمة ويحدّث الإدخال هنا فورًا.",
-             "pt": "Ficheiro: data/secrets/passwords.json (ofuscação XOR, permissões 0600/0700). «Redefinir» executa o procedimento CLI oficial do serviço e atualiza o registo aqui de imediato.",
-             "de": "Datei: data/secrets/passwords.json (XOR-Obfuskation, Rechte 0600/0700). „Zurücksetzen“ führt die offizielle CLI-Prozedur des Dienstes aus und aktualisiert den Eintrag hier sofort.",
-             "ja": "ファイル：data/secrets/passwords.json（XOR 難読化、権限 0600/0700）。「リセット」はサービスの公式 CLI 手順を実行し、ここにあるエントリをすぐに更新します。"},
+    "note": {"uk": "Файл: data/secrets/passwords.v2.enc (Fernet, права 0600/0700). «Скинути» виконує офіційну CLI-процедуру сервісу і одразу оновлює запис тут.",
+             "en": "File: data/secrets/passwords.v2.enc (Fernet, permissions 0600/0700). “Reset” runs the service's official CLI procedure and updates the entry here immediately.",
+             "zh": "文件：data/secrets/passwords.v2.enc（Fernet，权限 0600/0700）。「重置」执行该服务的官方 CLI 流程，并立即更新此处的条目。",
+             "hi": "फ़ाइल: data/secrets/passwords.v2.enc (Fernet, अनुमतियाँ 0600/0700)। «रीसेट» सेवा की आधिकारिक CLI प्रक्रिया चलाता है और यहाँ प्रविष्टि तुरंत अपडेट करता है।",
+             "es": "Archivo: data/secrets/passwords.v2.enc (Fernet, permisos 0600/0700). «Restablecer» ejecuta el procedimiento CLI oficial del servicio y actualiza la entrada aquí de inmediato.",
+             "fr": "Fichier : data/secrets/passwords.v2.enc (Fernet, droits 0600/0700). « Réinitialiser » exécute la procédure CLI officielle du service et met à jour l'entrée ici immédiatement.",
+             "ar": "الملف: data/secrets/passwords.v2.enc (Fernet، الأذونات 0600/0700). «إعادة التعيين» ينفّذ إجراء CLI الرسمي للخدمة ويحدّث الإدخال هنا فورًا.",
+             "pt": "Ficheiro: data/secrets/passwords.v2.enc (Fernet, permissões 0600/0700). «Redefinir» executa o procedimento CLI oficial do serviço e atualiza o registo aqui de imediato.",
+             "de": "Datei: data/secrets/passwords.v2.enc (Fernet, Rechte 0600/0700). „Zurücksetzen“ führt die offizielle CLI-Prozedur des Dienstes aus und aktualisiert den Eintrag hier sofort.",
+             "ja": "ファイル：data/secrets/passwords.v2.enc（Fernet、権限 0600/0700）。「リセット」はサービスの公式 CLI 手順を実行し、ここにあるエントリをすぐに更新します。"},
     "th_service": {"uk": "Сервіс", "en": "Service", "zh": "服务", "hi": "सेवा",
                    "es": "Servicio", "fr": "Service", "ar": "الخدمة", "pt": "Serviço",
                    "de": "Dienst", "ja": "サービス"},
@@ -105,17 +109,28 @@ _i18n.register("creds", {
 })
 
 router = APIRouter()
-CREDS_FILE = Path(__file__).resolve().parent / "data" / "secrets" / "passwords.json"
-KEY_FILE = Path(__file__).resolve().parent / "data" / "secrets" / "key.bin"
+CREDS_FILE = DATA / 'secrets' / 'passwords.v2.enc'
+LEGACY_CREDS_FILE = DATA / 'secrets' / 'passwords.json'
+KEY_FILE = DATA / 'secrets' / 'key.bin'
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,30}$")
 
 
 def _load() -> dict:
+    source = CREDS_FILE if CREDS_FILE.exists() else LEGACY_CREDS_FILE
+    if not source.exists():
+        return {'creds': {}}
     try:
-        raw = _unx(CREDS_FILE.read_bytes(), _key())
-        return json.loads(raw)
-    except (OSError, ValueError):
-        return {"creds": {}}
+        encrypted = source.read_bytes()
+        raw = (Fernet(base64.urlsafe_b64encode(_key())).decrypt(encrypted)
+               if source == CREDS_FILE else _unx(encrypted, _key()))
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not isinstance(data.get('creds'), dict):
+            raise ValueError('invalid vault')
+        if source == LEGACY_CREDS_FILE:
+            _save(data)  # keep the legacy file intact for an older-code rollback
+        return data
+    except (OSError, ValueError, InvalidToken) as exc:
+        raise VaultError('Credential vault cannot be read; original files preserved') from exc
 
 
 def _key() -> bytes:
@@ -125,12 +140,17 @@ def _key() -> bytes:
     except OSError:
         pass
     if not KEY_FILE.exists():
-        KEY_FILE.write_bytes(secrets.token_bytes(32))
+        if CREDS_FILE.exists() or LEGACY_CREDS_FILE.exists():
+            raise VaultError('Credential vault key is missing')
+        write_bytes(KEY_FILE, secrets.token_bytes(32), private=True)
         try:
             os.chmod(KEY_FILE, 0o600)
         except OSError:
             pass
-    return KEY_FILE.read_bytes()
+    key = KEY_FILE.read_bytes()
+    if len(key) != 32:
+        raise VaultError('Credential vault key has an invalid length')
+    return key
 
 
 def _unx(data: bytes, key: bytes) -> bytes:
@@ -139,7 +159,8 @@ def _unx(data: bytes, key: bytes) -> bytes:
 
 def _save(d: dict):
     CREDS_FILE.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
-    CREDS_FILE.write_bytes(_unx(json.dumps(d).encode(), _key()))
+    encrypted = Fernet(base64.urlsafe_b64encode(_key())).encrypt(json.dumps(d).encode())
+    write_bytes(CREDS_FILE, encrypted, private=True)
     try:  # права 0600 — тільки POSIX; на Windows chmod пропускаємо
         os.chmod(CREDS_FILE, 0o600)
     except OSError:
@@ -147,9 +168,48 @@ def _save(d: dict):
 
 
 # ---------- скидання паролів (офіційні CLI-процедури) ----------
+class VaultError(RuntimeError):
+    pass
+
+
+_i18n.register('creds', {'vault_error': {
+    'uk':'Сховище паролів недоступне. Відновіть файл і ключ із приватного бекапу; наявні файли збережені.',
+    'en':'Password vault unavailable. Restore the file and key from a private backup; existing files are preserved.',
+    'zh':'密码库不可用。请从私有备份恢复文件和密钥；现有文件已保留。',
+    'hi':'पासवर्ड संग्रह उपलब्ध नहीं है। निजी बैकअप से फ़ाइल और कुंजी बहाल करें; मौजूदा फ़ाइलें सुरक्षित हैं।',
+    'es':'Almacén de contraseñas no disponible. Restaura el archivo y la clave desde una copia privada; los originales se conservan.',
+    'fr':'Coffre indisponible. Restaurez le fichier et la clé depuis une sauvegarde privée ; les originaux sont conservés.',
+    'ar':'خزنة كلمات المرور غير متاحة. استعد الملف والمفتاح من نسخة خاصة؛ الملفات الحالية محفوظة.',
+    'pt':'Cofre indisponível. Restaure o arquivo e a chave de uma cópia privada; os originais estão preservados.',
+    'de':'Passwortspeicher nicht verfügbar. Datei und Schlüssel aus privatem Backup wiederherstellen; Originale bleiben erhalten.',
+    'ja':'パスワード保管庫を開けません。非公開バックアップからファイルと鍵を復元してください。既存ファイルは保持されています。'}})
+
+
+def vault_error_response(req, exc):
+    response = page(_i18n.tr('nav.creds'), f"<p class='err'>{e(_i18n.tr('creds.vault_error'))}</p>", '/creds')
+    response.status_code = 503
+    return response
+
+
+def _container(service):
+    configured = os.environ.get('LOCALHUB_' + service.upper().replace('-', '_') + '_CONTAINER') or common._cfg.get('containers', service, fallback='')
+    if configured:
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,100}', configured):
+            raise ValueError('Invalid configured container name')
+        return configured
+    result = subprocess.run(['docker', 'ps', '--filter', 'label=com.docker.compose.service=' + service,
+                             '--format', '{{.Names}}'], capture_output=True, text=True, timeout=15)
+    matches = (result.stdout or '').split()
+    if len(matches) == 1:
+        return matches[0]
+    if not matches and service in _running_containers():
+        return service
+    raise ValueError('Configure one explicit container for this service')
+
+
 def _reset_grafana(newpw: str) -> tuple[bool, str]:
     r = subprocess.run(
-        ["docker", "exec", "grafana", "grafana-cli", "--config",
+        ["docker", "exec", _container('grafana'), "grafana-cli", "--config",
          "/etc/grafana/grafana.ini", "admin", "users", "reset-admin-password", newpw],
         capture_output=True, text=True, timeout=90)
     return r.returncode == 0, ((r.stdout or "") + (r.stderr or ""))[-300:]
@@ -159,8 +219,9 @@ def _reset_dockge(newpw: str) -> tuple[bool, str]:
     # Dockge тримає користувачів у data/user.json (bcrypt) — перезаписуємо
     # пароль першого облікового запису; контейнер підхоплює без рестарту.
     try:
+        container = _container('dockge')
         r = subprocess.run(
-            ["docker", "exec", "infra-dockge-1", "sh", "-c",
+            ["docker", "exec", container, "sh", "-c",
              "ls /app/data/user.json 2>/dev/null || ls /data/user.json 2>/dev/null"],
             capture_output=True, text=True, timeout=20)
         path = (r.stdout or "").strip().splitlines()[-1] if (r.stdout or "").strip() else ""
@@ -168,13 +229,12 @@ def _reset_dockge(newpw: str) -> tuple[bool, str]:
             return False, "user.json не знайдено в контейнері"
         # hash рахуємо поза інтерполяцією shell — однопрохідний node-скрипт
         script = (
-            "node -e \"const fs=require('fs'),b=require('bcryptjs');"
+            "const fs=require('fs'),b=require('bcryptjs');"
             "const f=process.argv[1],j=JSON.parse(fs.readFileSync(f));"
             "const k=Object.keys(j)[0];"
             "j[k].password=b.hashSync(process.argv[2],10);"
-            "fs.writeFileSync(f,JSON.stringify(j,null,2));console.log('OK')\" "
-            + path + " " + newpw)
-        r2 = subprocess.run(["docker", "exec", "infra-dockge-1", "sh", "-c", script],
+            "fs.writeFileSync(f,JSON.stringify(j,null,2));console.log('OK')")
+        r2 = subprocess.run(["docker", "exec", container, "node", "-e", script, path, newpw],
                             capture_output=True, text=True, timeout=60)
         ok = r2.returncode == 0 and "OK" in (r2.stdout or "")
         return ok, ((r2.stdout or "") + (r2.stderr or ""))[-300:]
@@ -194,7 +254,7 @@ def _reset_openwebui(newpw: str) -> tuple[bool, str]:
         "c.commit();print('OK')")
     try:
         r = subprocess.run(
-            ["docker", "exec", "open-webui", "python3", "-c", inner, newpw],
+            ["docker", "exec", _container('open-webui'), "python3", "-c", inner, newpw],
             capture_output=True, text=True, timeout=90)
         ok = r.returncode == 0 and "OK" in (r.stdout or "")
         return ok, ((r.stdout or "") + (r.stderr or ""))[-300:]
@@ -233,7 +293,7 @@ def creds_page(req: Request):
     # авто-виявлення: для сервісів зі скиданням створюємо порожній запис,
     # якщо такий контейнер зараз працює (контейнер може мати інше імʼя)
     running = _running_containers()
-    CONTAINER_HINTS = {"grafana": ["grafana"], "dockge": ["infra-dockge-1", "dockge"],
+    CONTAINER_HINTS = {"grafana": ["grafana"], "dockge": ["dockge"],
                        "open-webui": ["open-webui"]}
     autod = []
     for svc, hints in CONTAINER_HINTS.items():
@@ -246,6 +306,7 @@ def creds_page(req: Request):
     rows = ""
     for name, c in sorted(creds.items()):
         has = bool(c.get("password"))
+        password_cell = '●●●●●●' if has else "<span class='mut'>—</span>"
         reset_btn = ""
         if name in _RESETTERS:
             # текст підтвердження формуємо окремо: .format всередині f-рядка погано читається
@@ -255,7 +316,7 @@ def creds_page(req: Request):
                          f"<input type='hidden' name='name' value='{e(name)}'>"
                          f"<button class='gray'>{e(tr('ui.reset'))}</button></form>")
         rows += (f"<tr><td><b>{e(name)}</b></td><td>{e(c.get('user', ''))}</td>"
-                 f"<td>{'●●●●●●' if has else "<span class='mut'>—</span>"}</td>"
+                 f"<td>{password_cell}</td>"
                  f"<td class='mut'>{e((c.get('note') or '')[:40])}</td>"
                  f"<td>{reset_btn}</td>"
                  f"<td><form class='inline' method='post' action='/creds/delete'>"
@@ -318,9 +379,12 @@ def creds_reset(req: Request, name: str = Form("")):
         audit("creds_reset_reject", name[:40])
         return RedirectResponse("/creds", 303)
     newpw = "lh-" + secrets.token_urlsafe(9)
-    ok, out = fn(newpw)
+    d = _load()  # fail before changing an external password if the vault is damaged
+    try:
+        ok, out = fn(newpw)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        ok, out = False, str(exc)
     if ok:
-        d = _load()
         c = d["creds"].get(name, {})
         c["password"] = newpw
         c.setdefault("user", "admin")
@@ -328,7 +392,7 @@ def creds_reset(req: Request, name: str = Form("")):
         _save(d)
         audit("creds_reset", f"{name}: ok")
     else:
-        audit("creds_reset_fail", f"{name}: {out[:120]}")
+        audit("creds_reset_fail", f"{name}: {out.replace(newpw, '[redacted]')[:120]}")
     # новий пароль показуємо ОДИН раз як flash у нотатці сесії (через query)
     from urllib.parse import quote
     flag = "1" if ok else "0"

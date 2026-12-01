@@ -11,8 +11,8 @@
   • статус-бар (common.page) читає release_check.json і, якщо є новіший реліз,
     показує маленький попап «Оновити / Пізніше» (Пізніше — на 24 год через localStorage);
   • автооновлення: якщо auto=on і зараз у нічному вікні — скачує archive {tag}.tar.gz,
-    розпаковує, копіює *.py у ~/localhub/ (data/ і venv/ не чіпаються) і, якщо й надалі
-    нічого не зайнято (pull/bench/датасети, інференс Ollama), перезапускає процес (execv);
+    перевіряє архів у staging; supervisor зупиняє панель, зберігає попередній код,
+    застосовує кандидат і перевіряє запуск. Невдалий запуск відновлює попередній код;
   • кнопка «Перевірити» -> POST /updates/panel/check; «Оновити» -> POST /updates/panel/apply;
     «Рестарт» -> POST /updates/panel/restart.
 
@@ -21,6 +21,8 @@
 import importlib, json, os, re, shutil, sys, tarfile, tempfile, threading, time
 from datetime import datetime
 from pathlib import Path
+from release_manager import Releases, MAX_ARCHIVE, read_json
+from json_store import write_json
 from urllib.request import Request as _Req, urlopen as _urlopen
 
 from fastapi import APIRouter, Form, Request
@@ -40,7 +42,7 @@ except Exception:      # pragma: no cover — app_update відсутній/зл
 
 SETTINGS_FILE = DATA / "release_settings.json"
 STATE_FILE = DATA / "release_check.json"
-APP_DIR = Path.home() / "localhub"
+APP_DIR = Path(__file__).resolve().parent
 DEFAULT_REPO = "Xydik1otto/localhub"
 REPO_RE = re.compile(r"^[\w.\-]+/[\w.\-]+$")
 TAG_RE = re.compile(r"^[\w.\-]+$")
@@ -309,6 +311,13 @@ _i18n.register("release", {
 })
 
 
+_i18n.register('release', {
+    'staged_hint': {'uk':'Реліз перевірено й підготовлено. Перезапуск створить бекап і застосує його з автоматичним відкатом при збої.', 'en':'Release validated and staged. Restart creates a backup and applies it with automatic rollback on failure.', 'zh':'版本已验证并暂存。重启将备份并应用，失败时自动回滚。', 'hi':'रिलीज़ सत्यापित और तैयार है। पुनरारंभ पर बैकअप और विफलता पर स्वतः वापसी होगी।', 'es':'Versión validada y preparada. Al reiniciar se crea una copia y se revierte automáticamente si falla.', 'fr':'Version validée et préparée. Le redémarrage crée une sauvegarde et restaure en cas d’échec.', 'ar':'تم التحقق من الإصدار وتجهيزه. تنشئ إعادة التشغيل نسخة احتياطية وتستعيدها تلقائيًا عند الفشل.', 'pt':'Versão validada e preparada. Reiniciar cria uma cópia e reverte automaticamente em caso de falha.', 'de':'Release geprüft und vorbereitet. Neustart erstellt ein Backup und setzt bei Fehlern automatisch zurück.', 'ja':'リリースを検証して準備しました。再起動時にバックアップし、失敗すると自動復元します。'},
+    'rollback': {'uk':'Відкотити останнє оновлення','en':'Roll back the last update','zh':'回滚上次更新','hi':'पिछला अपडेट वापस करें','es':'Revertir la última actualización','fr':'Restaurer la version précédente','ar':'التراجع عن آخر تحديث','pt':'Reverter a última atualização','de':'Letztes Update zurücksetzen','ja':'前回の更新を戻す'},
+    'verified': {'uk':'Оновлення пройшло перевірку запуску.','en':'Update passed its startup health check.','zh':'更新已通过启动健康检查。','hi':'अपडेट की आरंभ जाँच सफल रही।','es':'La actualización superó la comprobación de inicio.','fr':'La vérification du démarrage a réussi.','ar':'اجتاز التحديث فحص بدء التشغيل.','pt':'A atualização passou na verificação de início.','de':'Update hat die Startprüfung bestanden.','ja':'更新の起動チェックに成功しました。'},
+    'restored': {'uk':'Відновлено попередній код. Дані користувача збережено.','en':'Previous code restored. User data preserved.','zh':'已恢复旧代码。用户数据已保留。','hi':'पिछला कोड बहाल हुआ। उपयोगकर्ता डेटा सुरक्षित है।','es':'Código anterior restaurado. Datos conservados.','fr':'Code précédent restauré. Données conservées.','ar':'تمت استعادة الكود السابق مع حفظ بيانات المستخدم.','pt':'Código anterior restaurado. Dados preservados.','de':'Vorheriger Code wiederhergestellt. Nutzerdaten erhalten.','ja':'以前のコードを復元しました。データは保持されています。'},
+})
+
 # ---------- settings / state ----------
 def _load_settings() -> dict:
     d = {"repo": DEFAULT_REPO, "channel": "stable", "auto": "off",
@@ -324,7 +333,7 @@ def _load_settings() -> dict:
 
 def _save_settings(d: dict):
     try:
-        SETTINGS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(SETTINGS_FILE, d, private=True)
     except OSError:
         pass
 
@@ -341,7 +350,7 @@ def _load_state() -> dict:
 
 def _save_state(d: dict):
     try:
-        STATE_FILE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        write_json(STATE_FILE, d, private=True)
     except OSError:
         pass
 
@@ -374,56 +383,49 @@ def _vparts(v: str) -> list:
 
 
 def _is_newer(tag: str) -> bool:
-    return _vparts(tag) > _vparts(APP_VERSION)
+    def key(version):
+        match = re.fullmatch(r'[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?', str(version).strip())
+        if not match:
+            return None
+        core = tuple(int(p or 0) for p in match.group(1, 2, 3))
+        pre = match.group(4)
+        identifiers = tuple((0, int(p)) if p.isdigit() else (1, p) for p in (pre or '').split('.'))
+        return core, pre is None, identifiers
+    candidate, current = key(tag), key(APP_VERSION)
+    return candidate is not None and current is not None and candidate > current
+
+
+def _manager():
+    return Releases(APP_DIR, DATA)
 
 
 def _apply_tag(repo: str, tag: str):
-    """Install release code and bundled UI assets, preserving instance data."""
-    tmp = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
-    work = Path(tempfile.mkdtemp(prefix="lh_release_", dir=tmp))
-    src = work / "src"
-    tgz = work / "release.tar.gz"
-    work.mkdir(parents=True, exist_ok=True)
+    """Prepare and validate without changing any running application files."""
     try:
-        url = f"https://github.com/{repo}/archive/{tag}.tar.gz"
-        req = _Req(url, headers={"User-Agent": UA})
-        with _urlopen(req, timeout=120) as r, tgz.open("wb") as f:
-            shutil.copyfileobj(r, f)
-        with tarfile.open(tgz, "r:gz") as tf:
-            try:
-                tf.extractall(src, filter="data")
-            except TypeError:            # старий Python без filter=
-                tf.extractall(src)
-        # GitHub-архів містить один корінь localhub-{tag}: якщо всередині рівно
-        # одна папка і main.py у корені архіву немає — копіюємо з цієї папки.
-        top = [p for p in src.iterdir() if p.is_dir()]
-        if len(top) == 1 and not (src / "main.py").exists():
-            src = top[0]
-        n = 0
-        for py in src.rglob("*.py"):
-            rel = py.relative_to(src)
-            if any(part in SKIP_DIRS for part in rel.parts[:-1]):
-                continue
-            dest = APP_DIR / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(py, dest)
-            n += 1
-        # Offline QR rendering and font licenses must survive self-updates too.
-        for pattern in ("fonts/*.woff2", "fonts/*LICENSE*", "fonts/OFL*",
-                        "vendor/*.js", "vendor/*LICENSE*", "vendor/README*",
-                        "requirements.txt"):
-            for asset in src.glob(pattern):
-                if not asset.is_file():
-                    continue
-                dest = APP_DIR / asset.relative_to(src)
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(asset, dest)
-                n += 1
-        return n, ""
-    except Exception as ex:
-        return 0, str(ex)[:300]
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+        with tempfile.TemporaryDirectory(prefix="lh-release-download-") as work:
+            archive = Path(work) / "release.tar.gz"
+            req = _Req(f"https://github.com/{repo}/archive/{tag}.tar.gz", headers={"User-Agent": UA})
+            with _urlopen(req, timeout=120) as source, archive.open("wb") as target:
+                size = 0
+                while True:
+                    block = source.read(1024 * 1024)
+                    if not block:
+                        break
+                    size += len(block)
+                    if size > MAX_ARCHIVE:
+                        raise ValueError("Release download exceeds size limit")
+                    target.write(block)
+            return _manager().prepare(archive, tag), ""
+    except Exception as exc:
+        return 0, str(exc)[:300]
+
+
+def _restart_guard(operation='restart'):
+    manager = _manager()
+    manager.request(operation)
+    if os.environ.get('LOCALHUB_SUPERVISED') != '1':
+        runner = manager.save_runner()
+        os.execv(sys.executable, [sys.executable, str(runner), '--root', str(APP_DIR), '--data', str(DATA)])
 
 
 # ---------- автооновлення: вікно / зайнятість / фон ----------
@@ -534,7 +536,7 @@ def _bg_tick():
     audit("release_auto_applied", f"{tag}: {n} файлів, готую рестарт")
     time.sleep(5)
     if not _busy():
-        os.execv(sys.executable, [sys.executable] + sys.argv)  # noqa: S606 — навмисний рестарт
+        _restart_guard()
 
 
 # ---------- release-notes: ескейп + мінімальне перетворення (без markdown-парсера) ----------
@@ -560,10 +562,15 @@ def panel(req: Request):
     st = _load_settings()
     last = _load_state()
     q = req.url.query
+    transaction = _manager().status()
 
     note = ""
     if "applied" in q:
-        note += ("<div class='top-note ok'><b>" + e(tr("release.note_applied")) + "</b></div>")
+        note += ("<div class='top-note ok'><b>" + e(tr("release.staged_hint")) + "</b></div>")
+    if transaction.get('state') == 'active':
+        note += f"<p class='ok'>{e(tr('release.verified'))}</p>"
+    elif transaction.get('state') == 'rolled_back':
+        note += f"<p class='top-note'>{e(tr('release.restored'))}</p>"
     if "autosaved" in q:
         note += ("<div class='top-note ok'><b>" + e(tr("release.note_autosaved")) + "</b></div>")
     if "err=norepo" in q:
@@ -670,13 +677,16 @@ git push origin main --tags
              + "<p class='mut'>" + tr("release.howto_note") + "</p></details>")
 
     restart = ""
-    if "applied" in q:
+    if transaction.get('state') == 'staged':
         restart = (f"<h2>{e(tr('release.h2_restart'))}</h2><div class='card'>"
                    "<form method='post' action='/updates/panel/restart'>"
                    f"<button class='danger' data-tip='{e(tr('release.tip_restart'))}'>"
                    f"{e(tr('release.btn_restart'))}</button> "
                    f"<span class='mut'>{e(tr('release.after_restart'))}</span></form></div>")
 
+    if read_json(_manager().active, {}):
+        restart += ("<form method='post' action='/updates/panel/rollback' class='card' style='margin-top:12px'>"
+                    f"<button class='danger'>{e(tr('release.rollback'))}</button></form>")
     body = (head(e(tr("nav.panel_updates")), e(tr("release.sub")))
             + note + info + f"<h2>{e(tr('release.h2_check'))}</h2>" + form + result
             + f"<h2>{e(tr('release.h2_auto'))}</h2>" + auto_form + restart
@@ -699,7 +709,9 @@ def panel_state(req: Request):
                          "newer": bool(last.get("newer")) and bool(tag),
                          "checked": last.get("checked", ""),
                          "repo": st.get("repo", ""), "auto": st.get("auto", "off"),
-                         "window": st.get("auto_window", "")})
+                         "window": st.get("auto_window", ""),
+                         "update_phase": _manager().status().get('state', ''),
+                         "rollback_available": bool(read_json(_manager().active, {}))})
 
 
 @router.post("/updates/panel/check")
@@ -756,6 +768,9 @@ def panel_apply(req: Request, tag: str = Form("")):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if _busy():
+        _save_state({'err': 'Server is busy; retry when jobs finish'})
+        return RedirectResponse('/updates/panel?err=apply', 303)
     tag = tag.strip()
     repo = _load_settings().get("repo", "")
     if not REPO_RE.match(repo) or not TAG_RE.match(tag):
@@ -775,5 +790,35 @@ def panel_restart(req: Request):
     if not session_ok(req):
         return LOGIN
     set_ip(req)
+    if _busy():
+        _save_state({'err': 'Server is busy; retry when jobs finish'})
+        return RedirectResponse('/updates/panel?err=apply', 303)
     audit("panel_restart")
-    os.execv(sys.executable, [sys.executable] + sys.argv)  # noqa: S606 — навмисний рестарт
+    from starlette.background import BackgroundTask
+    return _restart_response(BackgroundTask(_restart_guard))
+
+
+@router.post('/updates/panel/rollback')
+def panel_rollback(req: Request):
+    if not session_ok(req):
+        return LOGIN
+    if _busy() or not read_json(_manager().active, {}):
+        return RedirectResponse('/updates/panel?err=apply', 303)
+    set_ip(req)
+    audit('panel_rollback')
+    from starlette.background import BackgroundTask
+    return _restart_response(BackgroundTask(_restart_guard, 'rollback'))
+
+
+def _restart_response(background):
+    previous = json.dumps(os.environ.get('LOCALHUB_BOOT_ID', ''))
+    body = (head(_i18n.tr('release.h2_restart'), _i18n.tr('release.after_restart'))
+            + f"<p><a href='/updates/panel'>{e(_i18n.tr('nav.panel_updates'))}</a></p>"
+            + "<script>let tries=0;const timer=setInterval(async()=>{try{"
+            + "const r=await fetch('/healthz',{cache:'no-store'});const d=await r.json();"
+            + f"if(d.status==='ok'&&d.boot_id!=={previous}){{clearInterval(timer);location.href='/updates/panel'}}"
+            + "}catch(e){}if(++tries>90)clearInterval(timer)},1000)</script>")
+    response = page(_i18n.tr('release.h2_restart'), body, '/updates/panel')
+    response.status_code = 202
+    response.background = background
+    return response
