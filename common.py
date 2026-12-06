@@ -19,7 +19,7 @@ if os.name != 'nt':
     DATA.chmod(0o700)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
-PANEL_VERSION = "0.6.0"
+PANEL_VERSION = "0.7.0"
 PROCESS_T0 = time.time()          # для аптайму в статус-барі
 
 # ---------- крос-платформа ----------
@@ -431,16 +431,14 @@ NAV_GROUPS = [
     ("nav.group_main", [("/", "nav.dash", ""), ("/services", "nav.services", ""),
                         ("/disks", "nav.disks", ""), ("/uptime", "nav.uptime", ""),
                         ("/stats", "nav.stats", ""), ("/console", "nav.console", "")]),
-    ("nav.group_ai", [("/models", "nav.models", ""), ("/storage", "nav.storage", ""),
-                      ("/forge", "nav.forge", ""),
-                      ("/swap", "nav.swap", ""),
-                      ("/catalog", "nav.catalog", ""), ("/bench", "nav.bench", ""),
-                      ("/datasets", "nav.datasets", ""), ("/genlog", "nav.genlog", ""),
-                      ("/chat", "nav.chat", ""),
-                      ("/rag", "nav.rag", ""), ("/apigw", "nav.apigw", ""),
-                      ("/uncensor", "nav.uncensor", ""),
-                      ("/qwen", "nav.qwen", ""),
-                      ("/usage", "nav.usage", "")]),
+    ("nav.group_ai_models", [("/models", "nav.models", ""), ("/storage", "nav.storage", ""),
+                             ("/catalog", "nav.catalog", ""), ("/datasets", "nav.datasets", ""),
+                             ("/usage", "nav.usage", "")]),
+    ("nav.group_ai_lab", [("/forge", "nav.forge", ""), ("/uncensor", "nav.uncensor", ""),
+                          ("/qwen", "nav.qwen", ""), ("/swap", "nav.swap", ""),
+                          ("/bench", "nav.bench", "")]),
+    ("nav.group_ai_chat", [("/chat", "nav.chat", ""), ("/rag", "nav.rag", ""),
+                           ("/apigw", "nav.apigw", ""), ("/genlog", "nav.genlog", "")]),
     ("nav.group_data", [("/install", "nav.install", ""),
                         ("/service-updates", "nav.service_updates", ""),
                         ("/updates", "nav.updates", ""), ("/backup", "nav.backup", ""),
@@ -453,7 +451,7 @@ NAV_GROUPS = [
                          ("/notify", "nav.notify", "")]),
     ("nav.group_panel", [("/settings", "nav.settings", ""), ("/bugs", "nav.bugs", ""),
                          ("/look", "nav.look", ""), ("/updates/panel", "nav.panel_updates", ""),
-                         ("/pwa", "nav.pwa", "")]),
+                         ("/pwa", "nav.pwa", ""), ("/docs", "nav.docs", "")]),
 ]
 
 def _flat_nav():
@@ -639,10 +637,23 @@ def page(title, body, active="/"):
         nav_parts.append(
             f"<details class='navgroup'{details_attr}><summary>{e(glabel)}</summary>{rows}</details>")
     nav = "".join(nav_parts)
+    # фільтр розділів: приховує непідхожі пункти й порожні групи (без залежностей)
+    _ph = e(_i18n.tr("nav.filter", lang))
+    navfilter = (f"<div style='padding:8px 8px 0'><input id='navfilter' type='search' autocomplete='off'"
+                 f" placeholder='{_ph}' aria-label='{_ph}'"
+                 f" style='width:100%;padding:7px 10px;border:1px solid #333b4c;border-radius:9px;"
+                 f"background:transparent;color:inherit;font-size:0.8333rem'></div>")
+    navfilter_js = ("<script>(function(){var f=document.getElementById('navfilter');if(!f)return;"
+                    "f.addEventListener('input',function(){var q=f.value.trim().toLowerCase();"
+                    "var gs=document.querySelectorAll('#side .navgroup');"
+                    "for(var i=0;i<gs.length;i++){var g=gs[i],any=false,as=g.querySelectorAll('a.nav');"
+                    "for(var j=0;j<as.length;j++){var hit=!q||as[j].textContent.toLowerCase().indexOf(q)>=0;"
+                    "as[j].style.display=hit?'':'none';if(hit)any=true;}"
+                    "g.style.display=any?'':'none';if(q&&any)g.open=true;}});})();</script>")
     switcher = (f"<form class='langform' method='post' action='/lang' style='margin-top:10px;padding:0 6px'>"
                 f"<select name='code' aria-label='{e(_i18n.tr('ui.language', lang))}' onchange='this.form.submit()' style='width:100%;font-size:0.8333rem'>{LANGS_UI(lang)}</select></form>")
     sidebar = (f"<div class='side' id='side'><div class='sidegrip' role='separator' tabindex='0' aria-orientation='vertical' aria-valuemin='150' aria-valuemax='380' aria-valuenow='192' aria-label='{e(_i18n.tr('ui.resize_sidebar', lang))}'></div>"
-               f"<div class='logo'>LocalHub<small>{e(server_label())}</small></div>{nav}"
+               f"<div class='logo'>LocalHub<small>{e(server_label())}</small></div>{navfilter}{nav}"
                f"{switcher}<div class='foot'>{_i18n.tr('app.lan_note', lang)}</div></div>")
     # мобільна нижня панель: 4 головні + «Ще» (посилання на /menu)
     _tabs = [("/", "nav.dash"), ("/console", "nav.console"),
@@ -660,7 +671,7 @@ def page(title, body, active="/"):
         f"<meta name='theme-color' content='#15181c'><link rel='manifest' href='/manifest.webmanifest'>"
         f"<link rel='apple-touch-icon' href='/pwa/icon-192.png'>"
         f"<title>{e(title)} · LocalHub</title>"
-        f"<style>{CSS}</style></head><body><a class='skiplink' href='#main'>{_i18n.tr('ui.skip_content')}</a>{sidebar}<main id='main' tabindex='-1'>{body}</main>{tabbar}{_statusbar(lang)}{_DRAG_JS}</body></html>")
+        f"<style>{CSS}</style></head><body><a class='skiplink' href='#main'>{_i18n.tr('ui.skip_content')}</a>{sidebar}{navfilter_js}<main id='main' tabindex='-1'>{body}</main>{tabbar}{_statusbar(lang)}{_DRAG_JS}</body></html>")
     # користувацька тема вигляду (app_look) перекриває дефолти, якщо модуль є
     try:
         import app_look as _look

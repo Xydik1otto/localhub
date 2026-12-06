@@ -105,7 +105,8 @@ def managed_files(root):
                     'explorer/Cargo.toml', 'explorer/Cargo.lock',
                     'explorer/src/*.rs', 'explorer/tests/*.rs'):
         files.extend(root.glob(pattern))
-    for name in ('requirements.txt', 'start.sh', 'start.bat', 'README.md', 'LICENSE'):
+    for name in ('requirements.txt', 'start.sh', 'start.bat', 'README.md',
+                 'LICENSE', 'CHANGELOG.md'):
         if (root / name).is_file():
             files.append(root / name)
     return sorted({p.relative_to(root).as_posix() for p in files if p.is_file()})

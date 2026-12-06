@@ -24,6 +24,10 @@ _i18n.register('chat', {
         'zh': '没有支持聊天的模型', 'hi': 'चैट-सक्षम मॉडल नहीं हैं', 'es': 'No hay modelos compatibles con chat',
         'fr': 'Aucun modèle compatible avec le chat', 'ar': 'لا توجد نماذج تدعم الدردشة',
         'pt': 'Sem modelos compatíveis com chat', 'de': 'Keine chatfähigen Modelle', 'ja': 'チャット対応モデルがありません'},
+    'owui': {'uk': 'Open WebUI — повний чат', 'en': 'Open WebUI — full chat',
+        'zh': 'Open WebUI — 完整聊天', 'hi': 'Open WebUI — पूर्ण चैट', 'es': 'Open WebUI — chat completo',
+        'fr': 'Open WebUI — chat complet', 'ar': 'Open WebUI — دردشة كاملة',
+        'pt': 'Open WebUI — chat completo', 'de': 'Open WebUI — voller Chat', 'ja': 'Open WebUI — フルチャット'},
 })
 _CAP_CACHE = {}
 _CAP_LOCK = threading.Lock()
@@ -495,10 +499,23 @@ def _chat_tab(req, presets, open_id):
     n_info = (f"<p class='mut' style='font-size:12px'>"
               f"{e(tr('chat.conv_count').format(n=len(convs), max=HISTORY_LIMIT))}</p>" if convs else "")
     empty = f"<p class='mut' style='font-size:12.5px'>{e(tr('chat.empty_convs'))}</p>"
+    # Open WebUI: якщо контейнер живий — посилання на повноцінний чат поряд
+    owui = ""
+    try:
+        from app_docker import containers_with_ports
+        from common import HOST_IP as _OWUI_IP
+        for _n, _p in containers_with_ports():
+            if _n == "open-webui" and _p:
+                owui = (f"<p style='margin:10px 0 0'><a href='http://{_OWUI_IP}:{_p}'"
+                        f" target='_blank' rel='noopener'>{e(tr('chat.owui'))}</a></p>")
+                break
+    except Exception:
+        pass
     sidebar = (f"<div class='card chatside'><a href='/chat' class='nav' "
                f"style='margin-bottom:10px'>{e(tr('chat.new_conv'))}</a>"
                f"{items or empty}{n_info}"
-               f"<p style='margin:10px 0 0'><a href='/chat?tab=presets'>{e(tr('chat.link_presets'))}</a></p></div>")
+               f"<p style='margin:10px 0 0'><a href='/chat?tab=presets'>{e(tr('chat.link_presets'))}</a></p>"
+               f"{owui}</div>")
 
     # --- селекти ---
     mopts = ""

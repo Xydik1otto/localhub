@@ -11,6 +11,7 @@
 import json
 import re
 import subprocess
+import time
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -22,6 +23,9 @@ from common import DOCKER_WHITELIST, HOST_IP, audit, e, head, page, run_cmd, ses
 router = APIRouter()
 PANEL_PORT = 8090
 NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,60}$")
+# короткий кеш read-викликів docker CLI для сторінки /docker (TTL у секундах)
+DOCKER_CACHE_TTL = 15
+_DCAP: dict = {}
 
 # ключі інтерфейсу модуля (10 мов; uk — дослівні рядки з попереднього коду)
 _i18n.register("docker", {
@@ -61,32 +65,58 @@ _i18n.register("docker", {
 })
 
 
-def _docker(argv: list, timeout=25) -> tuple[bool, str]:
+def _docker(argv: list, timeout=25, ttl=0) -> tuple[bool, str]:
+    """Виклик docker CLI. ttl>0 — короткий кеш для read-only викликів
+    (сторінка /docker раніше робила 6+ subprocess-викликів за запит)."""
+    key = tuple(argv)
+    now = time.monotonic()
+    if ttl:
+        hit = _DCAP.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1], hit[2]
     try:
         r = subprocess.run(["docker"] + argv, capture_output=True, text=True,
                            timeout=timeout, errors="replace")
-        return r.returncode == 0, ((r.stdout or "") + (r.stderr or "")).strip()
+        res = (r.returncode == 0, ((r.stdout or "") + (r.stderr or "")).strip())
     except Exception as ex:
-        return False, str(ex)[:200]
+        res = (False, str(ex)[:200])
+    if ttl:
+        _DCAP[key] = (now, res[0], res[1])
+    return res
+
+
+def containers_with_ports() -> list:
+    """(ім'я, перший хост-порт) запущених контейнерів — з docker ps (кеш)."""
+    ok, out = _docker(["ps", "--format", "{{.Names}}|{{.Ports}}"], ttl=DOCKER_CACHE_TTL)
+    res = []
+    if ok:
+        for line in out.splitlines():
+            if "|" not in line:
+                continue
+            name, ports = line.split("|", 1)
+            m = re.search(r":(\d+)->", ports)
+            res.append((name.strip(), m.group(1) if m else ""))
+    return res
 
 
 def _isol_rule_cidrs() -> list:
     """Підмережі docker-мереж (bridge по замовчуванню + custom)."""
-    ok, out = _docker(["network", "ls", "--format", "{{.Name}}"])
+    ok, out = _docker(["network", "ls", "--format", "{{.Name}}"], ttl=DOCKER_CACHE_TTL)
     cidrs = []
     if ok:
         for net in [l.strip() for l in out.splitlines() if l.strip()]:
             if net in ("host", "none"):
                 continue
             _ok2, out2 = _docker(["network", "inspect", "--format",
-                                  "{{range .IPAM.Config}}{{.Subnet}} {{end}}", net])
+                                  "{{range .IPAM.Config}}{{.Subnet}} {{end}}", net],
+                                 ttl=DOCKER_CACHE_TTL)
             if _ok2:
                 cidrs += [c for c in out2.split() if c]
     return sorted(set(cidrs))
 
 
 def _isol_state() -> dict:
-    ok, out = _docker(["ps", "--format", "{{.Names}}"])
+    ok, out = _docker(["ps", "--format", "{{.Names}}"], ttl=DOCKER_CACHE_TTL)
     # правило шукаємо в iptables DOCKER-USER
     try:
         r = subprocess.run(["iptables", "-S", "DOCKER-USER"], capture_output=True,
@@ -125,7 +155,8 @@ def docker_page(req: Request, note: str = "", v: str = "", d: str = ""):
     set_ip(req)
     # --- контейнери: ВСІ (docker ps -a) ---
     ok, out = _docker(["ps", "-a", "--format",
-                       "{{.Names}}|{{.State}}|{{.Status}}|{{.Image}}"])
+                       "{{.Names}}|{{.State}}|{{.Status}}|{{.Image}}"],
+                      ttl=DOCKER_CACHE_TTL)
     crows = ""
     if ok:
         for line in out.splitlines():
@@ -163,7 +194,8 @@ def docker_page(req: Request, note: str = "", v: str = "", d: str = ""):
         crows = f"<tr><td colspan='4' class='mut'>{_i18n.tr('docker.unavailable_out').format(out=e(out[:80]))}</td></tr>"
 
     # --- образи ---
-    oki, outi = _docker(["images", "--format", "{{.Repository}}:{{.Tag}}|{{.Size}}|{{.ID}}"])
+    oki, outi = _docker(["images", "--format", "{{.Repository}}:{{.Tag}}|{{.Size}}|{{.ID}}"],
+                        ttl=DOCKER_CACHE_TTL)
     irows = ""
     if oki:
         imgs = [l for l in outi.splitlines() if "|" in l]
@@ -176,7 +208,7 @@ def docker_page(req: Request, note: str = "", v: str = "", d: str = ""):
         irows = f"<tr><td colspan='3' class='mut'>{e(_i18n.tr('docker.unavailable'))}</td></tr>"
 
     # --- томи ---
-    okv, outv = _docker(["volume", "ls", "--format", "{{.Name}}"])
+    okv, outv = _docker(["volume", "ls", "--format", "{{.Name}}"], ttl=DOCKER_CACHE_TTL)
     vols = sorted(outv.splitlines()) if okv else []
 
     # --- мережі + ізоляція ---
@@ -226,6 +258,7 @@ def _act(req: Request, name: str, verb: str, redirect_note: str):
     if not NAME_RE.match(name or ""):
         audit("docker_reject", f"{verb}:{name[:40]}")
         return RedirectResponse("/docker?note=act_invalid", 303)
+    _DCAP.clear()          # дія змінює стан контейнерів — кеш застаріває
     ok, out = _docker([verb, name], timeout=90)
     audit(f"docker_{verb}", f"{name}: {'ok' if ok else out[:80]}")
     if not ok:

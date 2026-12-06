@@ -16,7 +16,8 @@ from common import (CSS, audit, check_pw, e, fmt_size, get_services, head,
                     load_auth, mem_info, page, run_cmd, save_auth, session_ok, set_ip,
                     set_session, DOCKER_WHITELIST)
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+# специфікація 240 маршрутів увімкнена: /docs (Swagger UI) + /openapi.json
+app = FastAPI(docs_url="/docs", redoc_url=None, openapi_url="/openapi.json")
 from web_security import WebSecurity
 app.add_middleware(WebSecurity)
 

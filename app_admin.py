@@ -20,6 +20,12 @@ from common import (AUDIT_FILE, DATA, HOST_IP, KEYS_FILE, KEY_RE, LAN_RE, SSH_PO
 # uk-значення — дослівні попередні hardcoded-рядки; команди в prot_*_cmd
 # однакові для всіх мов (перекладається лише коментар-рядок у блоці).
 _i18n.register("admin", {
+    "h2_remote": {"uk": "Віддалений доступ", "en": "Remote access", "zh": "远程访问", "hi": "रिमोट एक्सेस", "es": "Acceso remoto", "fr": "Accès distant", "ar": "الوصول عن بُعد", "pt": "Acesso remoto", "de": "Zugriff von außen", "ja": "リモートアクセス"},
+    "ra_intro": {"uk": "У LAN панель уже доступна за адресою {ip}:{port}. Ззовні — будь-який із цих варіантів:", "en": "On the LAN the panel is already at {ip}:{port}. From outside — pick one of these:", "zh": "LAN 内面板已在 {ip}:{port} 可用。外部访问任选其一：", "hi": "LAN में पैनल पहले से {ip}:{port} पर उपलब्ध है। बाहर से — इनमें से कोई एक चुनें:", "es": "En la LAN el panel ya está en {ip}:{port}. Desde fuera — elige uno:", "fr": "Sur le LAN, le panneau est déjà à {ip}:{port}. De l'extérieur — choisissez-en un :", "ar": "اللوحة متاحة في LAN على {ip}:{port}. من الخارج — اختر أحد هذه:", "pt": "Na LAN o painel já está em {ip}:{port}. De fora — escolha um:", "de": "Im LAN ist das Panel bereits unter {ip}:{port} erreichbar. Von außen — eine dieser Optionen:", "ja": "LAN 内ではパネルが {ip}:{port} で利用可能。外部からは次のいずれかを使う："},
+    "ra_ts": {"uk": "— стабільна адреса без відкритих портів на роутері.", "en": "— a stable address without opening router ports.", "zh": "— 稳定地址，无需在路由器上开端口。", "hi": "— स्थायर पता, रूटर पर पोर्ट खोले बिना।", "es": "— una dirección estable sin abrir puertos en el router.", "fr": "— une adresse stable sans ouvrir de ports sur le routeur.", "ar": "— عنوان ثابت دون فتح منافذ على الراوتر.", "pt": "— um endereço estável sem abrir portas no roteador.", "de": "— eine stabile Adresse ohne offene Router-Ports.", "ja": "— ルーターでポート开放なしの安定したアドレス。"},
+    "ra_cf": {"uk": "— публічний HTTPS-тунель без port-forward.", "en": "— a public HTTPS tunnel without port forwarding.", "zh": "— 公共 HTTPS 隧道，无需端口转发。", "hi": "— सार्वजनिक HTTPS टनल, पोर्ट फ़ॉरवर्डिंग के बिना।", "es": "— un túnel HTTPS público sin reenvío de puertos.", "fr": "— un tunnel HTTPS public sans redirection de ports.", "ar": "— نفق HTTPS عام دون تحويل المنافذ.", "pt": "— um túnel HTTPS público sem port forwarding.", "de": "— ein öffentlicher HTTPS-Tunnel ohne Portfreigabe.", "ja": "— ポート転送不要の公開 HTTPS トンネル。"},
+    "ra_lan": {"uk": "Реверс-проксі в LAN", "en": "LAN reverse proxy", "zh": "LAN 反向代理", "hi": "LAN रिवर्स प्रॉक्सी", "es": "Proxy inverso en la LAN", "fr": "Proxy inverse sur le LAN", "ar": "وكيل عكسي في LAN", "pt": "Proxy reverso na LAN", "de": "Reverse-Proxy im LAN", "ja": "LAN リバースプロキシ"},
+    "ra_lan_note": {"uk": "— caddy (сторінка «Прокси»): сервіси за одним доменом замість портів.", "en": "— caddy (the “Proxy” page): services behind one domain instead of ports.", "zh": "— caddy（「代理」页）：用一个域名管理各服务，代替端口。", "hi": "— caddy («Proxy» पेज): पोर्टों के बजाय एक डोमेन के पीछे सेवाएँ।", "es": "— caddy (página «Proxy»): servicios tras un dominio en vez de puertos.", "fr": "— caddy (page « Proxy ») : services derrière un domaine au lieu de ports.", "ar": "— caddy (صفحة «وكيل»): خدمات خلف نطاق واحد بدل المنافذ.", "pt": "— caddy (página «Proxy»): serviços atrás de um domínio em vez de portas.", "de": "— caddy (Seite „Proxy“): Dienste hinter einer Domain statt Ports.", "ja": "— caddy（「プロキシ」ページ）：ポートの代わりに1ドメインで各サービス。"},
     "plat_na_t":     {"uk": "Недоступно на цій платформі", "en": "Not available on this platform",
                       "zh": "此平台不可用", "hi": "इस प्लेटफ़ॉर्म पर उपलब्ध नहीं",
                       "es": "No disponible en esta plataforma", "fr": "Indisponible sur cette plateforme",
@@ -1703,6 +1709,22 @@ def settings(req: Request):
            f"<span><code>{e(lan_ip)}</code></span></div>"
            "</div>")
 
+    # --- віддалений доступ: Tailscale / Cloudflare Tunnel / LAN-проксі ---
+    try:
+        from app_docker import PANEL_PORT as _PANEL_PORT
+    except Exception:
+        _PANEL_PORT = 8090
+    ra = ("<div class='card'>"
+          f"<span class='mut'>{e(tr('admin.ra_intro').format(ip=lan_ip, port=_PANEL_PORT))}</span>"
+          "<ul style='margin:8px 0 0'>"
+          "<li><b>Tailscale</b> — <code>curl -fsSL https://tailscale.com/install.sh | sh &amp;&amp; sudo tailscale up</code>"
+          f"<br><span class='mut'>{e(tr('admin.ra_ts'))}</span></li>"
+          f"<li><b>Cloudflare Tunnel</b> — <code>cloudflared tunnel --url http://{e(lan_ip)}:{_PANEL_PORT}</code>"
+          f"<br><span class='mut'>{e(tr('admin.ra_cf'))}</span></li>"
+          f"<li><b>{e(tr('admin.ra_lan'))}</b> — <code>/proxy</code>"
+          f" <span class='mut'>{e(tr('admin.ra_lan_note'))}</span></li>"
+          "</ul></div>")
+
     # --- блокування входу ---
     lock = f"""
 <div class='card'><form method='post' action='/settings/lockout'>
@@ -1724,6 +1746,7 @@ def settings(req: Request):
             + banner + f"<h2>{e(tr('admin.h2_pw'))}</h2>" + form
             + f"<h2>{e(tr('admin.h2_2fa'))}</h2>" + tfa
             + f"<h2>{e(tr('admin.h2_net'))}</h2>" + net
+            + f"<h2>{e(tr('admin.h2_remote'))}</h2>" + ra
             + f"<h2>{e(tr('admin.l_lockout'))}</h2>" + lock
             + f"<h2>{e(tr('admin.h2_info'))}</h2>" + info
             + f"<h2>{e(tr('admin.h2_session'))}</h2><div class='card'>"
