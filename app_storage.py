@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""LocalHub — «Сховище»: провідник ваг і моделей. Кореневі теки (data/storage_roots.json:
-[{"name","path"}], типовий корінь — DATA/gguf), огляд теки з .gguf-файлів, завантаження
-за URL у будь-яку теку, пошук по всіх коренях і по HuggingFace, перелік моделей Ollama.
+"""LocalHub — «Сховище»: провідник ваг і моделей. Спільна логіка теки —
+storage_core (корені з kind, категорії weights/datasets/uncensor, демон
+lh-explorer з py-фолбеком, автоскан тек із моделями). Тут — UI: двопанельний
+провідник (дерево коренів + список файлів як у класичному провіднику),
+знайдені на диску теки, завантаження за URL, пошук по коренях і HuggingFace,
+перелік моделей Ollama.
 
-Задачі (скачування/імпорт) — ST_JOBS + /storage/jobs (той самий патерн прогрес-барів,
-що в app_models). Імпорт у Ollama перевикористовує app_models._gguf_ollama_create."""
+Задачі (скачування/імпорт) — ST_JOBS + /storage/jobs (той самий патерн
+прогрес-барів, що в app_models). Імпорт у Ollama перевикористовує
+app_models._gguf_ollama_create."""
 import json, os, re, subprocess, threading, time, uuid
 from pathlib import Path
 from urllib.parse import quote
@@ -14,6 +18,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import i18n as _i18n
+import storage_core as SC
 from common import DATA, audit, e, fmt_size, head, ollama_api, page, session_ok, set_ip
 from json_store import write_json
 from app_models import MODEL_NAME_RE, _gguf_ollama_create
@@ -21,12 +26,19 @@ from app_models import MODEL_NAME_RE, _gguf_ollama_create
 router = APIRouter()
 
 GGUF_DIR = DATA / "gguf"
-ROOTS_FILE = DATA / "storage_roots.json"
+ROOTS_FILE = SC.ROOTS_FILE
 ST_JOBS = {}                       # {job_id: {name,status,done,total,err,t0}}
 JOBS_KEEP = 24
 GGUF_MAX = 40 * 2**30
 GGUF_CHUNK = 8 * 2**20
 SEARCH_CAP = 300
+
+# module-init: теки категорій (окреме зберігання) + демон провідника фоном.
+try:
+    SC.category_dirs()
+except Exception:
+    pass
+threading.Thread(target=SC.ensure_daemon, daemon=True).start()
 
 # ---------- i18n ----------
 _i18n.register("storage", {
@@ -168,37 +180,80 @@ _i18n.register("storage", {
                     "pt": "Os pesos são importados para o Ollama aqui; a edição de Modelfile está em «Forja» e «Modelos».",
                     "de": "Gewichte werden hier in Ollama importiert; Modelfile-Bearbeitung in «Schmiede» und «Modelle».",
                     "ja": "重みはここで Ollama にインポート；Modelfile 編集は«鍛冶場»と«モデル»。"},
+    "h2_explorer": {"uk": "Провідник", "en": "Explorer", "zh": "资源管理器", "hi": "एक्सप्लोरर",
+                    "es": "Explorador", "fr": "Explorateur", "ar": "المستكشف", "pt": "Explorador",
+                    "de": "Explorer", "ja": "エクスプローラー"},
+    "h2_found": {"uk": "Знайдено на диску", "en": "Found on disk", "zh": "磁盘上找到",
+                 "hi": "डस्क पर मिला", "es": "Encontrado en disco", "fr": "Trouvé sur le disque",
+                 "ar": "موجود على القرص", "pt": "Encontrado no disco", "de": "Auf der Disk gefunden",
+                 "ja": "ディスクで発見"},
+    "found_hint": {"uk": "Автопошук сканує домашню теку, батьківські теки коренів і DATA (раз на 6 годин). Теки з моделями/вагами (≥2 модельних файлів або файл ≥500 МБ) реєструються автоматично.",
+                   "en": "Autoscan searches the home folder, parents of roots and DATA (once per 6 hours). Folders with models/weights (>=2 model files or a file >=500 MB) are registered automatically.",
+                   "zh": "自动扫描主目录、根的上级目录和 DATA（每 6 小时一次）。含模型/权重的文件夹（≥2 个模型文件或 ≥500 MB）自动注册。",
+                   "hi": "ऑटोस्कैन होम फ़ोल्डर, रूट्स के पैरेंट्स और DATA खोजता है (हर 6 घंटे)। मॉडल/वेट्स वाली फ़ोल्डर (≥2 मॉडल फ़ाइलें या ≥500 MB) अपने आप रजिस्टर होती हैं।",
+                   "es": "El escaneo automático busca en el directorio home, los padres de las raíces y DATA (cada 6 horas). Las carpetas con modelos/pesos (≥2 archivos de modelo o ≥500 MB) se registran automáticamente.",
+                   "fr": "La recherche auto explore le dossier home, les parents des racines et DATA (toutes les 6 h). Les dossiers avec modèles/poids (≥2 fichiers modèle ou ≥500 Mo) s'enregistrent automatiquement.",
+                   "ar": "يفحص البحث التلقائي المجلد الرئيسي وأبوين الجذور و DATA (كل 6 ساعات). تُسجَّل المجلدات التي فيها نماذج/أوزان (≥2 ملف نموذج أو ≥500 ميجابايت) تلقائياً.",
+                   "pt": "A varredura automática pesquisa a home, os pais das raízes e DATA (a cada 6 horas). Pastas com modelos/pesos (≥2 arquivos de modelo ou ≥500 MB) registram-se automaticamente.",
+                   "de": "Der Autoscan durchsucht den Home-Ordner, die Eltern der Wurzeln und DATA (alle 6 Stunden). Ordner mit Modellen/Gewichten (≥2 Modelldateien oder ≥500 MB) werden automatisch registriert.",
+                   "ja": "自動スキャンはホーム、ルートの親、DATA を検索（6時間ごと）。モデル/ウェイトを含むフォルダ（モデルファイル≥2個または≥500 MB）は自動登録。"},
+    "btn_make_root": {"uk": "Зробити коренем", "en": "Make root", "zh": "设为根目录",
+                      "hi": "रूट बनाएं", "es": "Hacer raíz", "fr": "Définir racine",
+                      "ar": "جعل جذر", "pt": "Tornar raiz", "de": "Zum Wurzelordner machen",
+                      "ja": "ルートにする"},
+    "badge_root": {"uk": "корінь", "en": "root", "zh": "根", "hi": "रूट", "es": "raíz",
+                   "fr": "racine", "ar": "جذر", "pt": "raiz", "de": "Wurzel", "ja": "ルート"},
+    "badge_auto": {"uk": "авто", "en": "auto", "zh": "自动", "hi": "स्वतः", "es": "auto",
+                   "fr": "auto", "ar": "تلقائي", "pt": "auto", "de": "auto", "ja": "自動"},
+    "th_dir": {"uk": "Тека", "en": "Folder", "zh": "文件夹", "hi": "फ़ोल्डर", "es": "Carpeta",
+               "fr": "Dossier", "ar": "مجلد", "pt": "Pasta", "de": "Ordner", "ja": "フォルダ"},
+    "th_files": {"uk": "Файлів", "en": "Files", "zh": "文件", "hi": "फ़ाइलें", "es": "Archivos",
+                 "fr": "Fichiers", "ar": "ملفات", "pt": "Arquivos", "de": "Dateien", "ja": "ファイル"},
+    "th_samples": {"uk": "Приклади", "en": "Samples", "zh": "示例", "hi": "नमूने",
+                   "es": "Ejemplos", "fr": "Exemples", "ar": "عينات", "pt": "Amostras",
+                   "de": "Beispiele", "ja": "サンプル"},
+    "th_type": {"uk": "Тип", "en": "Type", "zh": "类型", "hi": "प्रकार", "es": "Tipo",
+                "fr": "Type", "ar": "النوع", "pt": "Tipo", "de": "Typ", "ja": "種類"},
+    "btn_rescan": {"uk": "Пересканувати", "en": "Rescan", "zh": "重新扫描", "hi": "फिर स्कैन करें",
+                   "es": "Reescanear", "fr": "Rescanner", "ar": "إعادة الفحص", "pt": "Reescanear",
+                   "de": "Erneut scannen", "ja": "再スキャン"},
+    "btn_open": {"uk": "Відкрити", "en": "Open", "zh": "打开", "hi": "खोलें", "es": "Abrir",
+                 "fr": "Ouvrir", "ar": "فتح", "pt": "Abrir", "de": "Öffnen", "ja": "開く"},
+    "res_found_empty": {"uk": "Великих тек із моделями не знайдено — або перескануй",
+                        "en": "No large model folders found — or rescan",
+                        "zh": "未找到大型模型文件夹——或重新扫描",
+                        "hi": "बड़े मॉडल फ़ोल्डर नहीं मिले — या फिर स्कैन करें",
+                        "es": "No se hallaron carpetas grandes de modelos — o reescanea",
+                        "fr": "Aucun grand dossier de modèles — ou rescanner",
+                        "ar": "لا مجلدات نماذج كبيرة — أو أعد الفحص",
+                        "pt": "Nenhuma pasta grande de modelos — ou reescaneia",
+                        "de": "Keine großen Modellordner gefunden — oder erneut scannen",
+                        "ja": "大きなモデルフォルダなし — 再スキャン"},
+    "ex_hint": {"uk": "Ліва панель — дерево коренів; праворуч — вміст теки. Сортування — клік по заголовку.",
+                "en": "Left pane — the roots tree; right — folder contents. Sort by clicking a header.",
+                "zh": "左栏—根目录树；右栏—文件夹内容。点击表头排序。",
+                "hi": "बायाँ पैनल—रूट्स ट्री; दायाँ—फ़ोल्डर सामग्री। हेडर पर क्लिक से सॉर्ट।",
+                "es": "Panel izquierdo — árbol de raíces; derecha — contenido. Ordenar al hacer clic en una cabecera.",
+                "fr": "Panneau gauche — l'arborescence des racines ; droite — le contenu. Trier en cliquant sur un en-tête.",
+                "ar": "اللوحة اليسرى — شجرة الجذور؛ اليمنى — محتوى المجلد. رتّب بالنقر على العنوان.",
+                "pt": "Painel esquerdo — árvore de raízes; direita — conteúdo. Ordenar clicando no cabeçalho.",
+                "de": "Linkes Panel — Wurzelbaum; rechts — Ordnerinhalt. Sortieren per Klick auf eine Spalte.",
+                "ja": "左—ルートのツリー、右—フォルダ内容。見出しクリックでソート。"},
 })
 
 
-# ---------- корені ----------
+# ---------- корені (спільна логіка — storage_core) ----------
 def _roots_raw():
-    """Список коренів із storage_roots.json; дефолт — DATA/gguf (створюється)."""
-    try:
-        data = json.loads(ROOTS_FILE.read_text(encoding="utf-8"))
-        out = []
-        if isinstance(data, list):
-            for it in data:
-                if isinstance(it, dict) and str(it.get("path") or "").strip():
-                    p = str(it["path"]).strip()
-                    name = str(it.get("name") or "").strip() or Path(p).name or "root"
-                    out.append({"name": name[:40], "path": p})
-        if out:
-            return out
-    except (OSError, ValueError):
-        pass
-    GGUF_DIR.mkdir(parents=True, exist_ok=True)
-    roots = [{"name": GGUF_DIR.name, "path": str(GGUF_DIR)}]
-    write_json(ROOTS_FILE, roots)
-    return roots
+    """Список коренів [{name,path,kind}] із storage_roots.json; дефолт — DATA/gguf."""
+    return SC.roots_raw()
+
+
+def _save_roots(roots):
+    SC.save_roots(roots)
 
 
 def _root_paths():
     return [Path(str(r["path"])).expanduser() for r in _roots_raw()]
-
-
-def _save_roots(roots):
-    write_json(ROOTS_FILE, roots)
 
 
 def _under(p: Path, root: Path) -> bool:
@@ -210,19 +265,16 @@ def _under(p: Path, root: Path) -> bool:
 
 
 def _resolve_dir(dir_q: str):
-    """Тека огляду: має лежати в одному з коренів; інакше — перший існуючий корінь."""
-    roots = _root_paths()
+    """Тека огляду: БУДЬ-ЯКА існуюча тека (повний доступ до ФС);
+    якщо порожня/неіснуюча — перший існуючий корінь."""
     if dir_q:
         try:
-            p = Path(dir_q).expanduser()
-            rp = p.resolve()
+            p = Path(dir_q).expanduser().resolve()
+            if p.is_dir():
+                return p
         except (ValueError, OSError):
-            rp = None
-        if rp and rp.is_dir():
-            for r in roots:
-                if r.is_dir() and (rp == r.resolve() or _under(rp, r)):
-                    return rp
-    for r in roots:
+            pass
+    for r in _root_paths():
         if r.is_dir():
             return r.resolve()
     GGUF_DIR.mkdir(parents=True, exist_ok=True)
@@ -230,39 +282,26 @@ def _resolve_dir(dir_q: str):
 
 
 def _safe_file(file_q: str):
-    """(Path|None, root|None): .gguf-файл усередині одного з коренів."""
+    """(Path|None, None): будь-який .gguf-файл (повний доступ до ФС)."""
     try:
         p = Path(file_q).expanduser().resolve()
     except (ValueError, OSError):
         return None, None
     if not p.is_file() or p.suffix.lower() != ".gguf":
         return None, None
-    for r in _root_paths():
-        if r.is_dir() and _under(p, r):
-            return p, r.resolve()
-    return None, None
+    return p, None
 
 
 def _search_local(q: str):
-    """Рекурсивно по всіх коренях: імена .gguf, що містять q (без урахування регістру)."""
-    q = (q or "").lower().strip()
+    """Пошук .gguf по всіх коренях — через storage_core (демон або фолбек)."""
+    d = SC.search(q, "gguf", SEARCH_CAP)
     out = []
-    if not q:
-        return out
-    for r in _root_paths():
-        if not r.is_dir():
+    for f in d.get("files") or []:
+        try:
+            out.append({"path": Path(str(f["path"])), "root": None,
+                        "size": int(f.get("size") or 0)})
+        except (ValueError, OSError):
             continue
-        for dirpath, _dirs, files in os.walk(r):
-            for fn in files:
-                if fn.lower().endswith(".gguf") and q in fn.lower():
-                    fp = Path(dirpath) / fn
-                    try:
-                        sz = fp.stat().st_size
-                    except OSError:
-                        sz = 0
-                    out.append({"path": fp, "root": r, "size": sz})
-                    if len(out) >= SEARCH_CAP:
-                        return out
     return out
 
 
@@ -391,6 +430,67 @@ async function pollStorageJobs(){
 setInterval(pollStorageJobs, 2000); pollStorageJobs();
 """
 
+# дерево коренів у лівій панелі провідника («+» розкриває піколеження)
+EX_TREE_JS = """
+async function exLoad(el, path, depth){
+  try{
+    const r = await fetch('/storage/api/tree?path=' + encodeURIComponent(path));
+    if(!r.ok){ el.innerHTML = '<span class="mut">?</span>'; return; }
+    const d = await r.json();
+    el.innerHTML = '';
+    for(const it of (d.dirs || [])){
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:1px 0 1px ' + (depth * 14) + 'px;white-space:nowrap';
+      const tog = document.createElement('a');
+      tog.href = '#'; tog.textContent = '+';
+      tog.style.cssText = 'margin-right:5px;color:var(--accent)';
+      const a = document.createElement('a');
+      a.href = '/storage?dir=' + encodeURIComponent(it.path);
+      a.textContent = '[d] ' + it.name;
+      const kids = document.createElement('div');
+      kids.style.display = 'none';
+      tog.onclick = async (ev) => {
+        ev.preventDefault();
+        if(kids.style.display !== 'none'){ kids.style.display = 'none'; tog.textContent = '+'; return; }
+        if(!kids.dataset.loaded){ await exLoad(kids, it.path, depth + 1); kids.dataset.loaded = '1'; }
+        kids.style.display = ''; tog.textContent = '\\u2013';
+      };
+      row.appendChild(tog); row.appendChild(a);
+      el.appendChild(row); el.appendChild(kids);
+    }
+    if(!(d.dirs || []).length) el.innerHTML = '<span class="mut">\\u00b7</span>';
+  }catch(err){ el.innerHTML = '<span class="mut">?</span>'; }
+}
+function exRoots(){
+  fetch('/storage/api/roots').then(r => r.json()).then(d => {
+    const box = document.getElementById('extree');
+    if(!box) return;
+    box.innerHTML = '';
+    for(const r of (d.roots || [])){
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:1px 0;white-space:nowrap';
+      const tog = document.createElement('a');
+      tog.href = '#'; tog.textContent = '+';
+      tog.style.cssText = 'margin-right:5px;color:var(--accent)';
+      const a = document.createElement('a');
+      a.href = '/storage?dir=' + encodeURIComponent(r.path);
+      a.innerHTML = '<b>[d]</b> ' + (r.name || '') + ' <span class="mut">' + (r.path || '') + '</span>';
+      const kids = document.createElement('div');
+      kids.style.display = 'none';
+      tog.onclick = async (ev) => {
+        ev.preventDefault();
+        if(kids.style.display !== 'none'){ kids.style.display = 'none'; tog.textContent = '+'; return; }
+        if(!kids.dataset.loaded){ await exLoad(kids, r.path, 1); kids.dataset.loaded = '1'; }
+        kids.style.display = ''; tog.textContent = '\\u2013';
+      };
+      row.appendChild(tog); row.appendChild(a);
+      box.appendChild(row); box.appendChild(kids);
+    }
+  }).catch(() => {});
+}
+exRoots();
+"""
+
 
 def _dest_options(cur: Path) -> str:
     """<option>-и для поля «куди зберегти»: корені + поточна тека."""
@@ -408,7 +508,8 @@ def _dest_options(cur: Path) -> str:
 
 # ---------- сторінка ----------
 @router.get("/storage", response_class=HTMLResponse)
-def storage_page(req: Request, dir: str = "", q: str = "", hf: str = "", hfq: str = ""):
+def storage_page(req: Request, dir: str = "", q: str = "", hf: str = "", hfq: str = "",
+                 sort: str = "", desc: str = "", rescan: str = ""):
     if not session_ok(req):
         return RedirectResponse("/login", 303)
     set_ip(req)
@@ -421,26 +522,26 @@ def storage_page(req: Request, dir: str = "", q: str = "", hf: str = "", hfq: st
                "exists": tr("models.err_dl_exists"), "url": tr("models.err_dl_url")}
     note = (f"<p class='err'>{e(err_map.get(err, err))}</p>" if err in err_map or err else "")
 
-    # корені
+    # корені (kind — категорія: weights/datasets/uncensor/user/auto)
     root_rows = ""
     for r in roots:
         rp = Path(r["path"])
         mark = "" if rp.is_dir() else f" <span class='badge'>{e(tr('storage.err_path'))}</span>"
-        root_rows += (f"<tr><td><b>{e(r['name'])}</b></td><td class='mut'>{e(r['path'])}</td>"
+        kind = str(r.get("kind") or "user")
+        kind_html = "" if kind in ("user", "") else f" <span class='badge'>{e(kind)}</span>"
+        root_rows += (f"<tr><td><b>{e(r['name'])}</b>{kind_html}</td><td class='mut'>{e(r['path'])}</td>"
                       f"<td>{mark}</td><td><form class='inline' method='post' action='/storage/root-del'>"
                       f"<input type='hidden' name='path' value='{e(r['path'])}'>"
                       f"<button class='danger'>{e(tr('ui.delete'))}</button></form></td></tr>")
 
-    # пошук локально
+    # пошук локально (усі корені — спільна логіка storage_core)
     local_rows = ""
     if q:
         for it in _search_local(q):
-            rel = ""
-            try:
-                rel = str(it["path"].resolve().relative_to(it["root"].resolve()))
-            except (ValueError, OSError):
-                rel = it["path"].name
-            local_rows += (f"<tr><td><a href='/storage?dir={quote(str(it['path'].parent))}'>{e(rel)}</a></td>"
+            p = it["path"]
+            local_rows += (f"<tr><td><b>{e(p.name)}</b> "
+                           f"<a class='mut' href='/storage?dir={quote(str(p.parent))}'>"
+                           f"{e(str(p.parent))}</a></td>"
                            f"<td>{e(fmt_size(it['size']))}</td></tr>")
         if not local_rows:
             local_rows = f"<tr><td colspan='2' class='mut'>{e(tr('storage.res_local_empty'))}</td></tr>"
@@ -473,50 +574,99 @@ def storage_page(req: Request, dir: str = "", q: str = "", hf: str = "", hfq: st
                 f"<select name='dest'>{_dest_options(cur)}</select>"
                 f"<button>{e(tr('storage.btn_download'))}</button></form></td></tr>")
 
-    # огляд теки: пікатеки + .gguf
+    # огляд теки: ВСІ файли (як у класичному провіднику), сортування — storage_core
+    sort = sort if sort in ("name", "size", "mtime", "ext") else "name"
+    dsc = desc == "1"
+    listing = SC.list_dir(cur, sort, dsc)
     dir_rows = ""
-    try:
-        for child in sorted(cur.iterdir(), key=lambda p: (p.is_file(), p.name.lower())):
-            if child.is_dir():
-                dir_rows += (f"<tr><td><a href='/storage?dir={quote(str(child))}'>[d] {e(child.name)}</a></td>"
-                             f"<td colspan='3'></td></tr>")
-            elif child.is_file() and child.suffix.lower() == ".gguf":
-                try:
-                    st = child.stat()
-                    sz, mt = fmt_size(st.st_size), time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))
-                except OSError:
-                    sz, mt = "?", ""
-                ps = e(str(child))
-                dir_rows += (
-                    f"<tr><td><b>{e(child.name)}</b></td><td>{e(sz)}</td><td>{e(mt)}</td><td>"
-                    f"<form class='inline' method='post' action='/storage/import'>"
-                    f"<input type='hidden' name='path' value='{ps}'>"
-                    f"<input type='hidden' name='dir' value='{e(str(cur))}'>"
-                    f"<input name='name' placeholder='{e(tr('storage.ph_import_name'))}'>"
-                    f"<button>{e(tr('storage.btn_import'))}</button></form>"
-                    f"<form class='inline' method='post' action='/storage/rename'>"
-                    f"<input type='hidden' name='path' value='{ps}'>"
-                    f"<input type='hidden' name='dir' value='{e(str(cur))}'>"
-                    f"<input name='new' value='{e(child.name)}' placeholder='{e(tr('storage.ph_new_name'))}'>"
-                    f"<button class='gray'>{e(tr('storage.btn_rename'))}</button></form>"
-                    f"<form class='inline' method='post' action='/storage/delete'>"
-                    f"<input type='hidden' name='path' value='{ps}'>"
-                    f"<input type='hidden' name='dir' value='{e(str(cur))}'>"
-                    f"<button class='danger'>{e(tr('ui.delete'))}</button></form>"
-                    f"</td></tr>")
-    except OSError:
-        pass
+    for en in listing.get("entries") or []:
+        nm = str(en.get("name") or "")
+        ep = str(en.get("path") or "")
+        if en.get("is_dir"):
+            dir_rows += (f"<tr><td>[d] <a href='/storage?dir={quote(ep)}&sort={sort}"
+                         f"&desc={'1' if dsc else '0'}'><b>{e(nm)}</b></a></td>"
+                         f"<td colspan='4'></td></tr>")
+            continue
+        sz = fmt_size(int(en.get("size") or 0))
+        try:
+            mt = time.strftime("%Y-%m-%d %H:%M", time.localtime(int(en.get("mtime") or 0)))
+        except (ValueError, OSError):
+            mt = ""
+        ext = str(en.get("ext") or "")
+        ps = e(ep)
+        cur_q = e(str(cur))
+        if ext == "gguf":
+            acts = (
+                f"<form class='inline' method='post' action='/storage/import'>"
+                f"<input type='hidden' name='path' value='{ps}'>"
+                f"<input type='hidden' name='dir' value='{cur_q}'>"
+                f"<input name='name' placeholder='{e(tr('storage.ph_import_name'))}'>"
+                f"<button>{e(tr('storage.btn_import'))}</button></form>"
+                f"<form class='inline' method='post' action='/storage/rename'>"
+                f"<input type='hidden' name='path' value='{ps}'>"
+                f"<input type='hidden' name='dir' value='{cur_q}'>"
+                f"<input name='new' value='{e(nm)}' placeholder='{e(tr('storage.ph_new_name'))}'>"
+                f"<button class='gray'>{e(tr('storage.btn_rename'))}</button></form>"
+                f"<form class='inline' method='post' action='/storage/delete'>"
+                f"<input type='hidden' name='path' value='{ps}'>"
+                f"<input type='hidden' name='dir' value='{cur_q}'>"
+                f"<button class='danger'>{e(tr('ui.delete'))}</button></form>")
+        else:
+            acts = ""
+        dir_rows += (f"<tr><td>{e(nm)}</td><td>{e(sz)}</td><td>{e(mt)}</td>"
+                     f"<td class='mut'>{e(ext)}</td><td>{acts}</td></tr>")
     if not dir_rows:
-        dir_rows = f"<tr><td colspan='4' class='mut'>{e(tr('storage.empty_files'))}</td></tr>"
+        dir_rows = f"<tr><td colspan='5' class='mut'>{e(tr('storage.empty_files'))}</td></tr>"
 
-    # навігація вгору
-    up = ""
+    # сортування — посилання в заголовках
+    def _slink(col: str, label: str) -> str:
+        if sort == col:
+            nd, arrow = ("0", " &darr;") if dsc else ("1", " &uarr;")
+        else:
+            nd, arrow = "0", ""
+        return (f"<a href='/storage?dir={quote(str(cur))}&q={quote(q)}&sort={col}&desc={nd}'>"
+                f"{e(label)}{arrow}</a>")
+
+    # breadcrumbs: ланцюжок від кореня (якщо під коренем), інакше повний шлях + ".."
+    sort_desc_q = f"sort={sort}&desc={'1' if dsc else '0'}"
+    crumbs: list = []
+    root_for = None
+    for r in roots:
+        try:
+            rpath = Path(str(r["path"])).expanduser().resolve()
+        except (OSError, ValueError):
+            continue
+        if rpath.is_dir() and (cur == rpath or _under(cur, rpath)):
+            root_for = (rpath, str(r["name"]))
+            break
     try:
-        parent = cur.parent
-        if any(parent == r.resolve() or _under(parent, r) for r in _root_paths() if r.is_dir()):
-            up = f"<p><a href='/storage?dir={quote(str(parent))}'>..</a></p>"
-    except OSError:
-        pass
+        rc = cur.resolve()
+    except (OSError, ValueError):
+        rc = cur
+    up_link = ""
+    if root_for is not None:
+        rpath, rname = root_for
+        crumbs.append((rname, rpath))
+        if rc != rpath:
+            try:
+                acc = rpath
+                for part in rc.relative_to(rpath).parts:
+                    acc = acc / part
+                    crumbs.append((part, acc))
+            except (ValueError, OSError):
+                pass
+    else:
+        try:
+            if cur.parent != cur:
+                up_link = (f"<a href='/storage?dir={quote(str(cur.parent))}&{sort_desc_q}'>"
+                           f"..</a>")
+        except OSError:
+            up_link = ""
+        crumbs.append((str(rc), rc))
+    crumb_html = " / ".join(
+        f"<a href='/storage?dir={quote(str(p))}&{sort_desc_q}'>{e(nm)}</a>" for nm, p in crumbs)
+    if root_for is None and up_link:
+        crumb_html = up_link + " / " + crumb_html
 
     # моделі Ollama
     tags = (ollama_api("/api/tags") or {}).get("models") or []
@@ -527,6 +677,54 @@ def storage_page(req: Request, dir: str = "", q: str = "", hf: str = "", hfq: st
                         f"<td class='mut'>{e(str(m.get('modified_at', ''))[:10])}</td></tr>")
     if not ollama_rows:
         ollama_rows = f"<tr><td colspan='3' class='mut'>{e(tr('models.opt_no_models'))}</td></tr>"
+
+    # автопошук тек із моделями (throttle 6 год; rescan=1 — форс)
+    scan_res = SC.autoscan(force=(rescan == "1"))
+    root_by_path = {}
+    for r in roots:
+        try:
+            root_by_path[str(Path(str(r["path"])).expanduser())] = str(r.get("kind") or "user")
+        except (OSError, ValueError):
+            continue
+    found_rows = ""
+    for slot in scan_res.get("dirs") or []:
+        dirp = str(slot.get("dir") or "")
+        if not dirp:
+            continue
+        cnt = int(slot.get("count") or 0)
+        sz = int(slot.get("total_size") or 0)
+        kinds = ", ".join(str(k) for k in slot.get("kinds") or [])
+        samples = ", ".join(str(s) for s in (slot.get("samples") or [])[:3])
+        try:
+            norm = str(Path(dirp).expanduser())
+        except (ValueError, OSError):
+            norm = dirp
+        kind_of = None
+        for rp, k in root_by_path.items():
+            if (norm == rp or norm.startswith(rp.rstrip("\\/") + os.sep)
+                    or rp.startswith(norm.rstrip("\\/") + os.sep)):
+                kind_of = k
+                break
+        if kind_of is not None:
+            act = f"<span class='badge'>{e(tr('storage.badge_root'))}</span>"
+            if kind_of == "auto":
+                act += f" <span class='badge'>{e(tr('storage.badge_auto'))}</span>"
+        else:
+            act = (f"<form class='inline' method='post' action='/storage/root-add'>"
+                   f"<input type='hidden' name='path' value='{e(dirp)}'>"
+                   f"<input type='hidden' name='kind' value='auto'>"
+                   f"<button class='gray'>{e(tr('storage.btn_make_root'))}</button></form>")
+        try:
+            shown = Path(dirp).name or dirp
+        except (ValueError, OSError):
+            shown = dirp
+        found_rows += (f"<tr><td><a href='/storage?dir={quote(dirp)}'><b>{e(shown)}</b></a> "
+                       f"<span class='mut'>{e(dirp)}</span></td>"
+                       f"<td>{cnt}</td><td>{e(fmt_size(sz))}</td>"
+                       f"<td class='mut'>{e(kinds)}</td><td class='mut'>{e(samples)}</td>"
+                       f"<td>{act}</td></tr>")
+    if not found_rows:
+        found_rows = f"<tr><td colspan='6' class='mut'>{e(tr('storage.res_found_empty'))}</td></tr>"
 
     dest_sel = _dest_options(cur)
     body = f"""{head(e(tr('nav.storage')), e(tr('storage.subtitle')))}{note}
@@ -539,6 +737,38 @@ def storage_page(req: Request, dir: str = "", q: str = "", hf: str = "", hfq: st
 <input name='name' placeholder='{e(tr('storage.ph_root_name'))}'>
 <button>{e(tr('storage.btn_root_add'))}</button>
 </form></div>
+
+<h2>{e(tr('storage.h2_found'))}</h2>
+<div class='card'><table><tr><th>{e(tr('storage.th_dir'))}</th><th>{e(tr('storage.th_files'))}</th>
+<th>{e(tr('models.th_size'))}</th><th>{e(tr('storage.th_type'))}</th><th>{e(tr('storage.th_samples'))}</th>
+<th>{e(tr('ui.actions'))}</th></tr>{found_rows}</table>
+<p class='mut' style='font-size:12px'>{e(tr('storage.found_hint'))}</p>
+<form class='inline' method='post' action='/storage/autoscan'>
+<button class='gray'>{e(tr('storage.btn_rescan'))}</button></form></div>
+
+<h2>{e(tr('storage.h2_explorer'))} — <span class='mut'>{e(str(cur))}</span></h2>
+<div class='card' style='display:flex;gap:16px;align-items:flex-start'>
+<div style='flex:0 0 280px;max-height:65vh;overflow:auto;border-right:1px solid var(--border);padding-right:12px'>
+<div id='extree'></div></div>
+<div style='flex:1;min-width:0'>
+<p class='mut' style='font-size:12px'>{e(tr('storage.ex_hint'))}</p>
+<form method='get' action='/storage' style='margin-bottom:8px'>
+<input name='dir' value='{e(str(cur))}' placeholder='{e(tr('storage.ph_root_path'))}' style='min-width:260px'>
+<input type='hidden' name='sort' value='{e(sort)}'>
+<input type='hidden' name='desc' value='{'1' if dsc else '0'}'>
+<button class='gray'>{e(tr('storage.btn_open'))}</button></form>
+<p style='word-break:break-all'>{crumb_html}</p>
+<table><tr><th>{_slink('name', tr('models.th_file'))}</th><th>{_slink('size', tr('models.th_size'))}</th>
+<th>{_slink('mtime', tr('storage.th_date'))}</th><th>{_slink('ext', tr('storage.th_type'))}</th>
+<th>{e(tr('ui.actions'))}</th></tr>{dir_rows}</table>
+<form method='post' action='/storage/newdir' style='margin-top:10px'>
+<input type='hidden' name='dir' value='{e(str(cur))}'>
+<input type='hidden' name='sort' value='{e(sort)}'>
+<input type='hidden' name='desc' value='{'1' if dsc else '0'}'>
+<input name='name' placeholder='{e(tr('storage.ph_dir_name'))}' required>
+<button class='gray'>{e(tr('storage.btn_newdir'))}</button>
+</form></div>
+</div>
 
 <h2>{e(tr('storage.h2_search'))}</h2>
 <div class='card'>
@@ -557,16 +787,6 @@ def storage_page(req: Request, dir: str = "", q: str = "", hf: str = "", hfq: st
 </div>
 {'<h2>' + e(tr('storage.hf_files')) + ' — ' + e(hf) + '</h2><div class=' + chr(39) + 'card' + chr(39) + '><table>' + hf_file_rows + '</table></div>' if hf else ''}
 
-<h2>{e(tr('storage.h2_files'))} — <span class='mut'>{e(str(cur))}</span></h2>
-{up}
-<div class='card'><table><tr><th>{e(tr('models.th_file'))}</th><th>{e(tr('models.th_size'))}</th>
-<th>{e(tr('storage.th_date'))}</th><th>{e(tr('ui.actions'))}</th></tr>{dir_rows}</table>
-<form method='post' action='/storage/newdir' style='margin-top:10px'>
-<input type='hidden' name='dir' value='{e(str(cur))}'>
-<input name='name' placeholder='{e(tr('storage.ph_dir_name'))}' required>
-<button class='gray'>{e(tr('storage.btn_newdir'))}</button>
-</form></div>
-
 <h2>{e(tr('storage.h2_download'))}</h2>
 <div class='card'><form method='post' action='/storage/download'>
 <div class='row'>
@@ -584,7 +804,7 @@ def storage_page(req: Request, dir: str = "", q: str = "", hf: str = "", hfq: st
 <div class='card'><table><tr><th>{e(tr('storage.th_model'))}</th><th>{e(tr('models.th_size'))}</th>
 <th>{e(tr('storage.th_date'))}</th></tr>{ollama_rows}</table>
 <p class='mut' style='font-size:12px'>{e(tr('storage.ollama_hint'))}</p></div>
-<script>{POLL_JS}</script>"""
+<script>{POLL_JS}{EX_TREE_JS}</script>"""
     return page(tr("nav.storage"), body, active="/storage")
 
 
@@ -596,28 +816,52 @@ def storage_jobs(req: Request):
                                   for k, v in ST_JOBS.items()}})
 
 
+# ---------- API провідника + автопошук ----------
+@router.get("/storage/api/roots")
+def storage_api_roots(req: Request):
+    if not session_ok(req):
+        return JSONResponse({"roots": []}, status_code=401)
+    return JSONResponse({"roots": _roots_raw()})
+
+
+@router.get("/storage/api/tree")
+def storage_api_tree(req: Request, path: str = ""):
+    if not session_ok(req):
+        return JSONResponse({"dirs": []}, status_code=401)
+    set_ip(req)
+    p = Path(path).expanduser() if (path or "").strip() else (
+        _root_paths()[0] if _root_paths() else DATA)
+    return JSONResponse(SC.tree(p))
+
+
+@router.post("/storage/autoscan")
+def storage_autoscan_post(req: Request):
+    if not session_ok(req):
+        return RedirectResponse("/login", 303)
+    set_ip(req)
+    res = SC.autoscan(force=True)
+    audit("storage_autoscan",
+          f"found={len(res.get('dirs') or [])} new={len(res.get('new') or [])}")
+    return RedirectResponse("/storage", 303)
+
+
 # ---------- корені: дії ----------
 @router.post("/storage/root-add")
-def root_add(req: Request, path: str = Form(""), name: str = Form("")):
+def root_add(req: Request, path: str = Form(""), name: str = Form(""),
+             kind: str = Form("user")):
     if not session_ok(req):
         return RedirectResponse("/login", 303)
     set_ip(req)
     p = Path((path or "").strip()).expanduser()
     if not str(p):
         return RedirectResponse("/storage?err=path", 303)
-    try:
-        p.mkdir(parents=True, exist_ok=True)
-    except OSError:
+    k = kind if kind in ("user", "auto") else "user"
+    reg = SC.register(p, name, k)
+    if reg is None and not p.is_dir():
         audit("storage_root_add_fail", str(p)[:160])
         return RedirectResponse("/storage?err=path", 303)
-    rp = str(p.resolve())
-    roots = _roots_raw()
-    if any(str(Path(str(r["path"])).expanduser().resolve()) == p.resolve() or r["path"] == rp
-           for r in roots):
-        return RedirectResponse("/storage", 303)
-    roots.append({"name": (name.strip() or p.name)[:40], "path": rp})
-    _save_roots(roots)
-    audit("storage_root_add", rp)
+    if reg is not None:
+        audit("storage_root_add", f"{reg['path']} ({reg['kind']})")
     return RedirectResponse("/storage", 303)
 
 
@@ -626,13 +870,7 @@ def root_del(req: Request, path: str = Form("")):
     if not session_ok(req):
         return RedirectResponse("/login", 303)
     set_ip(req)
-    roots = _roots_raw()
-    keep = [r for r in roots if r["path"] != (path or "").strip()
-            and str(Path(r["path"]).expanduser()) != (path or "").strip()]
-    if not keep:
-        keep = roots          # останній корінь не видаляємо
-    if len(keep) != len(roots):
-        _save_roots(keep)
+    if SC.unregister((path or "").strip()):
         audit("storage_root_del", (path or "")[:160])
     return RedirectResponse("/storage", 303)
 

@@ -2,12 +2,14 @@
 """LocalHub v2 — моделі Ollama та датасети: сторінки, pull з прогресом, створення моделей."""
 import json, re, subprocess, threading, time, uuid
 from pathlib import Path
+from urllib.parse import quote
 from urllib.request import Request as _Req, urlopen as _urlopen
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import i18n as _i18n
+import storage_core as SC
 from common import (DATA, DATASETS_DIR, OLLAMA, audit, e, fmt_size, head,
                     ollama_api, page, session_ok, set_ip)
 
@@ -461,6 +463,38 @@ _i18n.register("models", {
                        "hi": "{name} हटाएँ?", "es": "¿Eliminar {name}?", "fr": "Supprimer {name} ?",
                        "ar": "حذف {name}؟", "pt": "Eliminar {name}?", "de": "{name} löschen?",
                        "ja": "{name} を削除しますか？"},
+    "h2_all_weights": {"uk": "Всі ваги на диску", "en": "All weights on disk",
+                       "zh": "磁盘上所有权重", "hi": "डस्क पर सभी वेट्स",
+                       "es": "Todos los pesos en disco", "fr": "Tous les poids sur le disque",
+                       "ar": "كل الأوزان على القرص", "pt": "Todos os pesos no disco",
+                       "de": "Alle Gewichte auf der Disk", "ja": "ディスク上の全ウェイト"},
+    "all_weights_hint": {"uk": "Агреговано через Сховище (спільний індекс коренів): теки з вагами по всьому диску. Клік відкриває їх у Провіднику.",
+                         "en": "Aggregated via Storage (the shared roots index): folders with weights across the whole disk. Click opens them in the Explorer.",
+                         "zh": "经存储聚合（共享根索引）：全磁盘的权重文件夹。点击在资源管理器中打开。",
+                         "hi": "स्टोरेज से एकत्रित (साझा रूट्स इंडेक्स): पूरे डिस्क पर वेट्स फ़ोल्डर। क्लिक एक्सप्लोरर में खोलता है।",
+                         "es": "Agregado vía Almacén (índice compartido de raíces): carpetas con pesos en todo el disco. El clic las abre en el Explorador.",
+                         "fr": "Agrégé via Stockage (index partagé des racines) : dossiers avec poids sur tout le disque. Un clic les ouvre dans l'Explorateur.",
+                         "ar": "مُجمَّع عبر المخزن (فهرس الجذور المشترك): مجلدات الأوزان في القرص بأكمله. النقر يفتحها في المستكشف.",
+                         "pt": "Agregado via Armazém (índice compartilhado de raízes): pastas com pesos no disco todo. O clique abre no Explorador.",
+                         "de": "Über Speicher aggregiert (gemeinsamer Wurzelindex): Ordner mit Gewichten auf der ganzen Disk. Klick öffnet sie im Explorer.",
+                         "ja": "ストレージ経由で集約（共有ルート索引）：ディスク全体のウェイトフォルダ。クリックでエクスプローラーが開く。"},
+    "weight_empty": {"uk": "Жодної теки з вагами не знайдено — перескануй у Сховищі.",
+                     "en": "No weight folders found — rescan in Storage.",
+                     "zh": "未找到权重文件夹——在存储中重新扫描。",
+                     "hi": "कोई वेट्स फ़ोल्डर नहीं मिला — स्टोरेज में फिर स्कैन करें।",
+                     "es": "No se hallaron carpetas de pesos — reescanea en Almacén.",
+                     "fr": "Aucun dossier de poids — rescanner dans Stockage.",
+                     "ar": "لا مجلدات أوزان — أعد الفحص في المخزن.",
+                     "pt": "Nenhuma pasta de pesos — reescaneia no Armazém.",
+                     "de": "Keine Gewichte-Ordner gefunden — im Speicher erneut scannen.",
+                     "ja": "ウェイトフォルダなし — ストレージで再スキャン。"},
+    "th_dir": {"uk": "Тека", "en": "Folder", "zh": "文件夹", "hi": "फ़ोल्डर", "es": "Carpeta",
+               "fr": "Dossier", "ar": "مجلد", "pt": "Pasta", "de": "Ordner", "ja": "フォルダ"},
+    "th_files": {"uk": "Файлів", "en": "Files", "zh": "文件", "hi": "फ़ाइलें", "es": "Archivos",
+                 "fr": "Fichiers", "ar": "ملفات", "pt": "Arquivos", "de": "Dateien", "ja": "ファイル"},
+    "th_samples": {"uk": "Приклади", "en": "Samples", "zh": "示例", "hi": "नमूने",
+                   "es": "Ejemplos", "fr": "Exemples", "ar": "عينات", "pt": "Amostras",
+                   "de": "Beispiele", "ja": "サンプル"},
 })
 
 # частина 2: детальна сторінка моделі
@@ -819,6 +853,29 @@ def models_page(req: Request, ok: str = "", err: str = ""):
     if not gguf_rows:
         gguf_rows = f"<tr><td colspan='3'>{e(_i18n.tr('models.empty_gguf'))}</td></tr>"
 
+    # Усі ваги на диску — спільний індекс Сховища (демон або py-фолбек)
+    weight_rows = ""
+    try:
+        for d in (SC.models_scan() or {}).get("dirs") or []:
+            dpath = str(d.get("dir") or "")
+            if not dpath:
+                continue
+            cnt = int(d.get("count") or 0)
+            sz = fmt_size(int(d.get("total_size") or 0))
+            samples = ", ".join(str(s) for s in (d.get("samples") or [])[:3])
+            try:
+                shown = Path(dpath).name or dpath
+            except (ValueError, OSError):
+                shown = dpath
+            weight_rows += (
+                f"<tr><td><a href='/storage?dir={quote(dpath)}'><b>{e(shown)}</b></a>"
+                f" <span class='mut'>{e(dpath)}</span></td>"
+                f"<td>{cnt}</td><td>{e(sz)}</td><td class='mut'>{e(samples)}</td></tr>")
+    except Exception:
+        pass
+    if not weight_rows:
+        weight_rows = f"<tr><td colspan='4'>{e(_i18n.tr('models.weight_empty'))}</td></tr>"
+
     opt_no_models = f"<option value=''>{e(_i18n.tr('models.opt_no_models'))}</option>"
     opt_no_datasets = f"<option value=''>{e(_i18n.tr('models.opt_no_datasets'))}</option>"
 
@@ -886,6 +943,10 @@ def models_page(req: Request, ok: str = "", err: str = ""):
 </form></div>
 <h2>{e(_i18n.tr('models.h2_gguf_files'))} <span class='mut' style='font-size:12px'>(DATA/gguf)</span></h2>
 <div class='card'><table><tr><th>{e(_i18n.tr('models.th_file'))}</th><th>{e(_i18n.tr('models.th_size'))}</th><th>{e(_i18n.tr('ui.actions'))}</th></tr>{gguf_rows}</table></div>
+<h2>{e(_i18n.tr('models.h2_all_weights'))}</h2>
+<div class='card'><table><tr><th>{e(_i18n.tr('models.th_dir'))}</th><th>{e(_i18n.tr('models.th_files'))}</th>
+<th>{e(_i18n.tr('models.th_size'))}</th><th>{e(_i18n.tr('models.th_samples'))}</th></tr>{weight_rows}</table>
+<p class='mut' style='font-size:12px'>{e(_i18n.tr('models.all_weights_hint'))}</p></div>
 <script>{POLL_JS}</script>"""
     return page(_i18n.tr("nav.models"), body, active="/models")
 

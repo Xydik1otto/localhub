@@ -19,7 +19,7 @@ if os.name != 'nt':
     DATA.chmod(0o700)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
-PANEL_VERSION = "0.5.0"
+PANEL_VERSION = "0.6.0"
 PROCESS_T0 = time.time()          # для аптайму в статус-барі
 
 # ---------- крос-платформа ----------

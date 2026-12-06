@@ -101,7 +101,9 @@ def managed_files(root):
     files = list(root.glob('*.py'))
     for pattern in ('fonts/*.woff2', 'fonts/OFL*', 'fonts/*LICENSE*',
                     'vendor/*.js', 'vendor/*LICENSE*', 'vendor/README*',
-                    'directions/*.json'):
+                    'directions/*.json',
+                    'explorer/Cargo.toml', 'explorer/Cargo.lock',
+                    'explorer/src/*.rs', 'explorer/tests/*.rs'):
         files.extend(root.glob(pattern))
     for name in ('requirements.txt', 'start.sh', 'start.bat', 'README.md', 'LICENSE'):
         if (root / name).is_file():

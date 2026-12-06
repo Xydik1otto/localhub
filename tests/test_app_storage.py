@@ -38,6 +38,11 @@ def roots(tmp_path, monkeypatch):
     d.mkdir()
     monkeypatch.setattr(S, "GGUF_DIR", d)
     monkeypatch.setattr(S, "ROOTS_FILE", tmp_path / "storage_roots.json")
+    monkeypatch.setattr(S.SC, "ROOTS_FILE", tmp_path / "storage_roots.json")
+    monkeypatch.setattr(S.SC, "AUTOSCAN_FILE", tmp_path / "explorer_autoscan.json")
+    monkeypatch.setattr(S.SC, "HOME", tmp_path)
+    monkeypatch.setattr(S.SC, "DATA", tmp_path / "data")
+    monkeypatch.setattr(S.SC, "DAEMON_PORT", 1)   # демон off — детермінований py-фолбек
     S.ST_JOBS.clear()
     return d
 
@@ -56,7 +61,9 @@ def client(monkeypatch, roots):
 class TestRoots:
     def test_default_root_created(self, roots):
         rr = S._roots_raw()
-        assert rr == [{"name": "gguf", "path": str(roots)}]
+        assert len(rr) == 1
+        assert rr[0]["name"] == "gguf" and rr[0]["path"] == str(roots)
+        assert rr[0]["kind"] == "weights"
         assert S.ROOTS_FILE.is_file()
 
     def test_add_creates_dir(self, logged, tmp_path):
@@ -101,10 +108,11 @@ class TestResolveDir:
         sub.mkdir()
         assert S._resolve_dir(str(sub)) == sub.resolve()
 
-    def test_outside_roots_falls_back(self, roots, tmp_path):
+    def test_outside_roots_ok(self, roots, tmp_path):
+        # повний доступ до ФС: будь-яка існуюча тека відкривається
         other = tmp_path / "other"
         other.mkdir()
-        assert S._resolve_dir(str(other)) == roots.resolve()
+        assert S._resolve_dir(str(other)) == other.resolve()
 
 
 class TestSearch:
@@ -259,3 +267,58 @@ class TestRoutes:
         monkeypatch.setattr(S, "session_ok", lambda req: False)
         c = TestClient(_mk_app())
         assert c.get("/storage/jobs").status_code == 401
+
+
+class TestExplorer:
+    """Провідник: список всіх файлів, сортування, API дерева/коренів, автопошук."""
+
+    def test_page_shows_explorer_and_found(self, logged, roots):
+        t = logged.get("/storage").text
+        assert "extree" in t and "Провідник" in t
+        assert "Знайдено на диску" in t
+
+    def test_page_lists_non_gguf(self, logged, roots):
+        (roots / "notes.txt").write_bytes(b"x")
+        (roots / "a.gguf").write_bytes(b"xx")
+        t = logged.get(f"/storage?dir={roots}").text
+        assert "notes.txt" in t and "txt" in t
+
+    def test_page_sort_toggle(self, logged, roots):
+        (roots / "a.gguf").write_bytes(b"xx")
+        t = logged.get(f"/storage?dir={roots}&sort=size&desc=1").text
+        assert "sort=size" in t and "&darr;" in t   # активна колонка зі стрілкою вниз
+
+    def test_api_roots(self, logged, roots):
+        d = logged.get("/storage/api/roots").json()
+        assert isinstance(d["roots"], list)
+        assert d["roots"][0]["kind"] == "weights"
+
+    def test_api_tree(self, logged, roots):
+        (roots / "sub").mkdir()
+        d = logged.get(f"/storage/api/tree?path={roots}").json()
+        assert any(x["name"] == "sub" for x in d["dirs"])
+
+    def test_api_tree_401(self, roots, monkeypatch):
+        monkeypatch.setattr(S, "session_ok", lambda req: False)
+        c = TestClient(_mk_app())
+        assert c.get("/storage/api/tree").status_code == 401
+
+    def test_root_add_kind_auto(self, logged, tmp_path):
+        p = tmp_path / "auto-models"
+        r = logged.post("/storage/root-add",
+                        data={"path": str(p), "name": "am", "kind": "auto"},
+                        follow_redirects=False)
+        assert r.status_code == 303
+        rr = S._roots_raw()
+        assert any(x["path"] == str(p) and x["kind"] == "auto" for x in rr)
+
+    def test_autoscan_registers_model_dir(self, logged, roots, tmp_path, monkeypatch):
+        md = tmp_path / "models"
+        md.mkdir()
+        (md / "m1.gguf").write_bytes(b"x" * 2048)
+        (md / "m2.gguf").write_bytes(b"x" * 2048)
+        monkeypatch.setattr(S.SC, "_MIN_TOTAL", 100)   # 2 файли >= 100 Б — qualifies
+        r = logged.post("/storage/autoscan", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/storage"
+        rr = S._roots_raw()
+        assert any(x["kind"] == "auto" and Path(x["path"]) == md for x in rr)

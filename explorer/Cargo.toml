@@ -1,0 +1,19 @@
+[package]
+name = "lh-explorer"
+version = "0.6.0"
+edition = "2021"
+description = "LocalHub explorer daemon: fast directory listing, tree, name index and model-folder discovery (std-only)"
+license = "MIT"
+
+[[bin]]
+name = "lh-explorer"
+path = "src/main.rs"
+
+[lib]
+name = "lhx"
+path = "src/lib.rs"
+
+[profile.release]
+lto = true
+opt-level = 3
+codegen-units = 1

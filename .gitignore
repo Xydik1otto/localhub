@@ -6,6 +6,7 @@ venv/
 .DS_Store
 
 .work-scratch/
+explorer/target/
 
 # local secrets/config (не публікувати)
 localhub.cfg
