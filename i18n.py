@@ -29,6 +29,8 @@ T = {
     "nav.settings":    {"uk": "Налаштування", "en": "Settings", "zh": "设置", "hi": "सेटिंग्स", "es": "Ajustes", "fr": "Paramètres", "ar": "الإعدادات", "pt": "Configurações", "de": "Einstellungen", "ja": "設定"},
     "nav.catalog":     {"uk": "Каталог", "en": "Catalog", "zh": "目录", "hi": "कैटलॉग", "es": "Catálogo", "fr": "Catalogue", "ar": "الكتالوج", "pt": "Catálogo", "de": "Katalog", "ja": "カタログ"},
     "nav.bench":       {"uk": "Бенчмарки", "en": "Benchmarks", "zh": "基准测试", "hi": "बेंचमार्क", "es": "Benchmarks", "fr": "Benchmarks", "ar": "اختبارات الأداء", "pt": "Benchmarks", "de": "Benchmarks", "ja": "ベンチマーク"},
+    "nav.uncensor":    {"uk": "Анцензор", "en": "Uncensor", "zh": "去审查", "hi": "अनसेन्सर्ड", "es": "Sin censura", "fr": "Sans censure", "ar": "بلا رقابة", "pt": "Sem censura", "de": "Ohne Zensur", "ja": "アンセンサード"},
+    "nav.qwen":        {"uk": "Qwen-агент", "en": "Qwen agent", "zh": "Qwen 智能体", "hi": "Qwen एजेंट", "es": "Agente Qwen", "fr": "Agent Qwen", "ar": "وكيل Qwen", "pt": "Agente Qwen", "de": "Qwen-Agent", "ja": "Qwenエージェント"},
     "nav.alerts":      {"uk": "Сповіщення", "en": "Alerts", "zh": "警报", "hi": "अलर्ट", "es": "Alertas", "fr": "Alertes", "ar": "التنبيهات", "pt": "Alertas", "de": "Warnungen", "ja": "アラート"},
     "nav.backup":      {"uk": "Резервні копії", "en": "Backups", "zh": "备份", "hi": "बैकअप", "es": "Copias de seguridad", "fr": "Sauvegardes", "ar": "النسخ الاحتياطية", "pt": "Backups", "de": "Backups", "ja": "バックアップ"},
     "nav.stats":       {"uk": "Статистика", "en": "Statistics", "zh": "统计", "hi": "आंकड़े", "es": "Estadísticas", "fr": "Statistiques", "ar": "الإحصائيات", "pt": "Estatísticas", "de": "Statistik", "ja": "統計"},

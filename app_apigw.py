@@ -273,7 +273,8 @@ KEYS_FILE = DATA / "api_keys.json"
 LOG_FILE = DATA / "apigw_log.jsonl"
 GW_HOST, GW_PORT = "127.0.0.1", 11435
 LOG_MAX = 10000
-PROXY_PATHS = ("/v1/chat/completions", "/v1/completions", "/api/generate", "/api/chat")
+PROXY_PATHS = ("/v1/chat/completions", "/v1/completions", "/v1/messages",
+               "/api/generate", "/api/chat")
 
 
 def load_keys() -> dict:
@@ -417,6 +418,8 @@ def _proxy(req: Request, path: str, body: bytes, stream: bool):
     headers = {"Content-Type": req.headers.get("content-type", "application/json")}
     if req.headers.get("accept"):
         headers["Accept"] = req.headers["accept"]
+    if req.headers.get("anthropic-version"):
+        headers["anthropic-version"] = req.headers["anthropic-version"]
     r = _Req(OLLAMA + path, data=body if body else None, method=req.method, headers=headers)
     resp = _urlopen(r, timeout=600)
     ctype = resp.headers.get("Content-Type", "application/json")

@@ -19,7 +19,7 @@ if os.name != 'nt':
     DATA.chmod(0o700)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
-PANEL_VERSION = "0.3.0-beta.1"
+PANEL_VERSION = "0.3.0"
 PROCESS_T0 = time.time()          # для аптайму в статус-барі
 
 # ---------- крос-платформа ----------
@@ -436,6 +436,8 @@ NAV_GROUPS = [
                       ("/datasets", "nav.datasets", ""), ("/genlog", "nav.genlog", ""),
                       ("/chat", "nav.chat", ""),
                       ("/rag", "nav.rag", ""), ("/apigw", "nav.apigw", ""),
+                      ("/uncensor", "nav.uncensor", ""),
+                      ("/qwen", "nav.qwen", ""),
                       ("/usage", "nav.usage", "")]),
     ("nav.group_data", [("/install", "nav.install", ""),
                         ("/service-updates", "nav.service_updates", ""),
@@ -469,7 +471,8 @@ _NAV_KEYS = {"/": "nav.dash", "/models": "nav.models", "/catalog": "nav.catalog"
              "/creds": "nav.creds", "/docker": "nav.docker",
              "/notify": "nav.notify", "/usage": "nav.usage", "/proxy": "nav.proxy",
              "/users": "nav.users", "/composer": "nav.composer", "/pwa": "nav.pwa",
-             "/offsite": "nav.offsite", "/bugs": "nav.bugs", "/look": "nav.look"}
+             "/offsite": "nav.offsite", "/bugs": "nav.bugs", "/look": "nav.look",
+             "/uncensor": "nav.uncensor", "/qwen": "nav.qwen"}
 
 # текстові значення у файлах даних (services.json тощо): відомі uk-рядки ->
 # ключі i18n; невідоме (користувацький текст) проходить без перекладу

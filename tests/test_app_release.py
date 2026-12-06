@@ -68,12 +68,14 @@ def tmp_env(tmp_path, monkeypatch):
 
 
 # ---------- версії ----------
-def test_vparts_and_newer():
+def test_vparts_and_newer(monkeypatch):
+    monkeypatch.setattr(R, 'APP_VERSION', '0.3.0')   # не прив'язана до поточної версії
     assert R._vparts("v0.2") == [0, 2]
     assert R._vparts("0.2.1") == [0, 2, 1]
-    assert R._is_newer("v0.2") is False          # та сама версія
-    assert R._is_newer("v0.3") is True
-    assert R._is_newer("v0.10") is True          # 0.10 > 0.2 числово
+    assert R._is_newer("v0.2") is False          # старіша за 0.3.0
+    assert R._is_newer("v0.3") is False          # 0.3 == 0.3.0 — не новіша
+    assert R._is_newer("v0.3.1") is True
+    assert R._is_newer("v0.10") is True          # 0.10 > 0.3 числово
     assert R._is_newer("v0.1.9") is False
     assert R._is_newer("v1.0") is True
 
