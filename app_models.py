@@ -459,6 +459,41 @@ _i18n.register("models", {
                        "es": "No hay archivos .gguf en DATA/gguf.", "fr": "Aucun fichier .gguf dans DATA/gguf.",
                        "ar": "لا توجد ملفات .gguf في DATA/gguf.", "pt": "Não há ficheiros .gguf em DATA/gguf.",
                        "de": "Keine .gguf-Dateien in DATA/gguf.", "ja": "DATA/gguf に .gguf ファイルはありません。"},
+    "h2_storage_gguf": {"uk": "GGUF з Сховища", "en": "GGUF from Storage",
+                        "zh": "存储中的 GGUF", "hi": "स्टोरेज से GGUF",
+                        "es": "GGUF del Almacén", "fr": "GGUF du Stockage",
+                        "ar": "GGUF من التخزين", "pt": "GGUF do Armazenamento",
+                        "de": "GGUF aus dem Speicher", "ja": "ストレージの GGUF"},
+    "tip_storage_gguf": {"uk": "Створити модель Ollama з файлу в корені Сховища — Ollama скопіює ваги у своє сховище",
+                         "en": "Create an Ollama model from a file in a Storage root — Ollama copies the weights into its own store",
+                         "zh": "用存储根中的文件创建 Ollama 模型——Ollama 会把权重复制到自己的存储",
+                         "hi": "स्टोरेज रूट से फ़ाइल लेकर Ollama मॉडल बनाएँ — Ollama वज़न अपने स्टोर में कॉपी करेगा",
+                         "es": "Crear un modelo Ollama desde un archivo en una raíz del Almacén — Ollama copia los pesos a su propio almacén",
+                         "fr": "Créer un modèle Ollama depuis un fichier d'une racine du Stockage — Ollama copie les poids dans son propre stockage",
+                         "ar": "إنشاء نموذج Ollama من ملف في جذر تخزين — سينسخ Ollama الأوزان إلى مخزنه",
+                         "pt": "Criar um modelo Ollama a partir de um arquivo numa raiz do Armazenamento — o Ollama copia os pesos para o seu próprio armazenamento",
+                         "de": "Ollama-Modell aus einer Datei in einer Wurzel des Speichers erstellen — Ollama kopiert die Gewichte in seinen eigenen Speicher",
+                         "ja": "ストレージのルートからファイルで Ollama モデルを作成 — Ollama は重みを自分のストアにコピーする"},
+    "storage_gguf_empty": {"uk": "У Сховища немає .gguf файлів поза DATA/gguf.",
+                           "en": "No .gguf files in Storage outside DATA/gguf.",
+                           "zh": "DATA/gguf 之外的存储中没有 GGUF 文件。",
+                           "hi": "DATA/gguf के बाहर स्टोरेज में कोई .gguf नहीं।",
+                           "es": "No hay archivos .gguf en el Almacén fuera de DATA/gguf.",
+                           "fr": "Aucun fichier .gguf dans le Stockage hors DATA/gguf.",
+                           "ar": "لا ملفات .gguf في التخزين خارج DATA/gguf.",
+                           "pt": "Não há ficheiros .gguf no Armazenamento fora de DATA/gguf.",
+                           "de": "Keine .gguf-Dateien im Speicher außer DATA/gguf.",
+                           "ja": "DATA/gguf 以外のストレージに .gguf ファイルはありません。"},
+    "note_gguf_path": {"uk": "Імпорт зі Сховища: файл не знайдено або шлях поза коренями Сховища.",
+                       "en": "Storage import: file not found or path outside the Storage roots.",
+                       "zh": "存储导入：未找到文件，或路径在存储根之外。",
+                       "hi": "स्टोरेज आयात: फ़ाइल नहीं मिली, या पथ स्टोरेज रूटों के बाहर है।",
+                       "es": "Importar del Almacén: archivo no encontrado o ruta fuera de las raíces del Almacén.",
+                       "fr": "Import depuis le Stockage : fichier introuvable ou chemin hors des racines du Stockage.",
+                       "ar": "استيراد من التخزين: الملف غير موجود أو المسار خارج جذور التخزين.",
+                       "pt": "Importar do Armazenamento: ficheiro não encontrado ou caminho fora das raízes do Armazenamento.",
+                       "de": "Import aus dem Speicher: Datei nicht gefunden oder Pfad außerhalb der Speicherwurzeln.",
+                       "ja": "ストレージからのインポート：ファイルがないか、ストレージのルート外です。"},
     "confirm_delete": {"uk": "Видалити {name}?", "en": "Delete {name}?", "zh": "删除 {name}？",
                        "hi": "{name} हटाएँ?", "es": "¿Eliminar {name}?", "fr": "Supprimer {name} ?",
                        "ar": "حذف {name}؟", "pt": "Eliminar {name}?", "de": "{name} löschen?",
@@ -786,6 +821,8 @@ def models_page(req: Request, ok: str = "", err: str = ""):
         note = f"<div class='top-note'>{e(_i18n.tr('models.note_gguf_size'))}</div>"
     elif err == "gguf_file":
         note = f"<div class='top-note'>{e(_i18n.tr('models.note_gguf_file'))}</div>"
+    elif err == "gguf_path":
+        note = f"<div class='top-note'>{e(_i18n.tr('models.note_gguf_path'))}</div>"
     elif err == "dl_url":
         note = f"<div class='top-note'>{e(_i18n.tr('models.err_dl_url'))}</div>"
     elif err == "dl_exists":
@@ -876,6 +913,36 @@ def models_page(req: Request, ok: str = "", err: str = ""):
     if not weight_rows:
         weight_rows = f"<tr><td colspan='4'>{e(_i18n.tr('models.weight_empty'))}</td></tr>"
 
+    # .gguf з коренів Сховища (поза DATA/gguf) — прямий імпорт у Ollama без копіювання
+    storage_gguf_rows = ""
+    try:
+        hits = sorted((SC.search(q="", ext="gguf", limit=300) or {}).get("files") or [],
+                      key=lambda f: -int(f.get("size") or 0))
+        for f in hits:
+            fp = str(f.get("path") or "")
+            if not fp:
+                continue
+            try:
+                if Path(fp).parent == GGUF_DIR:
+                    continue
+            except OSError:
+                pass
+            imp = (f"<form class='inline' method='post' action='/models/import-gguf-raw'>"
+                   f"<input type='hidden' name='path' value='{e(fp)}'>"
+                   f"<input name='name' placeholder=\"{e(_i18n.tr('models.ph_gguf_name_short'))}\" required style='width:170px' "
+                   f"data-tip='{e(_i18n.tr('models.tip_storage_gguf'))}'>"
+                   f"<input name='template' placeholder='chatml / llama3' style='width:150px' "
+                   f"data-tip='{e(_i18n.tr('models.tip_template_short'))}'>"
+                   f"<button class='gray'>{e(_i18n.tr('models.btn_import'))}</button></form>")
+            storage_gguf_rows += (
+                f"<tr><td><b>{e(str(f.get('name') or '?'))}</b>"
+                f" <span class='mut'>{e(fp)}</span></td>"
+                f"<td>{e(fmt_size(int(f.get('size') or 0)))}</td><td>{imp}</td></tr>")
+    except Exception:
+        pass
+    if not storage_gguf_rows:
+        storage_gguf_rows = f"<tr><td colspan='3'>{e(_i18n.tr('models.storage_gguf_empty'))}</td></tr>"
+
     opt_no_models = f"<option value=''>{e(_i18n.tr('models.opt_no_models'))}</option>"
     opt_no_datasets = f"<option value=''>{e(_i18n.tr('models.opt_no_datasets'))}</option>"
 
@@ -943,6 +1010,9 @@ def models_page(req: Request, ok: str = "", err: str = ""):
 </form></div>
 <h2>{e(_i18n.tr('models.h2_gguf_files'))} <span class='mut' style='font-size:12px'>(DATA/gguf)</span></h2>
 <div class='card'><table><tr><th>{e(_i18n.tr('models.th_file'))}</th><th>{e(_i18n.tr('models.th_size'))}</th><th>{e(_i18n.tr('ui.actions'))}</th></tr>{gguf_rows}</table></div>
+<h2>{e(_i18n.tr('models.h2_storage_gguf'))}</h2>
+<div class='card'><table><tr><th>{e(_i18n.tr('models.th_file'))}</th><th>{e(_i18n.tr('models.th_size'))}</th><th>{e(_i18n.tr('ui.actions'))}</th></tr>{storage_gguf_rows}</table>
+<p class='mut' style='font-size:12px'>{e(_i18n.tr('models.tip_storage_gguf'))}</p></div>
 <h2>{e(_i18n.tr('models.h2_all_weights'))}</h2>
 <div class='card'><table><tr><th>{e(_i18n.tr('models.th_dir'))}</th><th>{e(_i18n.tr('models.th_files'))}</th>
 <th>{e(_i18n.tr('models.th_size'))}</th><th>{e(_i18n.tr('models.th_samples'))}</th></tr>{weight_rows}</table>
@@ -1179,21 +1249,33 @@ async def models_import_gguf(req: Request, name: str = Form(""), system: str = F
 
 @router.post("/models/import-gguf-raw")
 async def models_import_gguf_raw(req: Request, filename: str = Form(""), name: str = Form(""),
-                                 system: str = Form(""), template: str = Form("")):
-    """Створити модель з .gguf, уже завантаженого в DATA/gguf (напр. після обірваного імпорту)."""
+                                 system: str = Form(""), template: str = Form(""),
+                                 path: str = Form("")):
+    """Створити модель з .gguf у DATA/gguf (filename) або з будь-якого кореня
+    Сховища (path) — Ollama копіює ваги у власне сховище, файл лишається на місці."""
     if not session_ok(req):
         return RedirectResponse("/login", 303)
     set_ip(req)
     safe_name = re.sub(r"[^\w.-]", "_", name.strip())[:40]
-    if not safe_name or not GGUF_FILE_RE.match(filename):
-        audit("gguf_import_fail", f"raw reject: {filename[:80]} / {name[:40]}")
-        return RedirectResponse("/models?err=gguf_name", 303)
-    src = GGUF_DIR / filename
-    if not src.is_file():
-        audit("gguf_import_fail", f"raw: немає файлу {filename}")
-        return RedirectResponse("/models?err=gguf_file", 303)
+    if path.strip():
+        if not safe_name:
+            audit("gguf_import_fail", f"storage reject: {path[:80]} / {name[:40]}")
+            return RedirectResponse("/models?err=gguf_name", 303)
+        src = Path(path.strip()).expanduser()
+        in_roots = any(src == r or r in src.parents for r in SC.root_paths())
+        if not in_roots or not src.is_file() or src.suffix.lower() != ".gguf":
+            audit("gguf_import_fail", f"storage: немає файлу {path[:100]}")
+            return RedirectResponse("/models?err=gguf_path", 303)
+    else:
+        if not safe_name or not GGUF_FILE_RE.match(filename):
+            audit("gguf_import_fail", f"raw reject: {filename[:80]} / {name[:40]}")
+            return RedirectResponse("/models?err=gguf_name", 303)
+        src = GGUF_DIR / filename
+        if not src.is_file():
+            audit("gguf_import_fail", f"raw: немає файлу {filename}")
+            return RedirectResponse("/models?err=gguf_file", 303)
     if _gguf_ollama_create(src, safe_name, system, template):
-        audit("gguf_import", f"{safe_name} з {filename} ({fmt_size(src.stat().st_size)})")
+        audit("gguf_import", f"{safe_name} з {src.name} ({fmt_size(src.stat().st_size)})")
         return RedirectResponse("/models?ok=gguf", 303)
     return RedirectResponse("/models?err=gguf", 303)
 
