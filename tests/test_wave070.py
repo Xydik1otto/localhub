@@ -42,7 +42,7 @@ def test_ai_nav_items_preserved():
     for g, its in common.NAV_GROUPS:
         if g in AI_GROUPS:
             items.extend(href for href, _, _ in its)
-    assert len(items) == 14 and len(set(items)) == 14
+    assert len(items) == 15 and len(set(items)) == 15  # + /agent у 0.7.1
 
 
 def test_docs_nav_item():

@@ -97,7 +97,8 @@ for _mod in ("app_uptime", "app_smart", "app_serviceupd", "app_swap", "app_apigw
              "app_rag", "app_chat", "app_proxy", "app_notify", "app_usage",
              "app_users", "app_composer", "app_pwa", "app_offsite", "app_datasets",
              "app_console", "app_creds", "app_docker", "app_menu", "app_genlog", "app_look",
-             "app_setup", "app_uncensor", "app_qwen", "app_forge", "app_storage"):
+             "app_setup", "app_uncensor", "app_qwen", "app_forge", "app_storage",
+             "app_agent"):
     try:
         _m = __import__(_mod)
         app.include_router(_m.router)

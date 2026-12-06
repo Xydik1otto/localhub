@@ -19,7 +19,7 @@ if os.name != 'nt':
     DATA.chmod(0o700)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
-PANEL_VERSION = "0.7.0"
+PANEL_VERSION = "0.7.1"
 PROCESS_T0 = time.time()          # для аптайму в статус-барі
 
 # ---------- крос-платформа ----------
@@ -438,7 +438,8 @@ NAV_GROUPS = [
                           ("/qwen", "nav.qwen", ""), ("/swap", "nav.swap", ""),
                           ("/bench", "nav.bench", "")]),
     ("nav.group_ai_chat", [("/chat", "nav.chat", ""), ("/rag", "nav.rag", ""),
-                           ("/apigw", "nav.apigw", ""), ("/genlog", "nav.genlog", "")]),
+                            ("/apigw", "nav.apigw", ""), ("/genlog", "nav.genlog", ""),
+                            ("/agent", "agent.nav", "")]),
     ("nav.group_data", [("/install", "nav.install", ""),
                         ("/service-updates", "nav.service_updates", ""),
                         ("/updates", "nav.updates", ""), ("/backup", "nav.backup", ""),
@@ -467,6 +468,7 @@ _NAV_KEYS = {"/": "nav.dash", "/models": "nav.models", "/catalog": "nav.catalog"
              "/bots": "nav.bots", "/updates/panel": "nav.panel_updates", "/uptime": "nav.uptime",
              "/disks": "nav.disks", "/swap": "nav.swap", "/apigw": "nav.apigw",
              "/service-updates": "nav.service_updates", "/chat": "nav.chat", "/rag": "nav.rag",
+    "/agent": "agent.nav",
              "/console": "nav.console", "/genlog": "nav.genlog", "/menu": "nav.menu",
              "/creds": "nav.creds", "/docker": "nav.docker",
              "/notify": "nav.notify", "/usage": "nav.usage", "/proxy": "nav.proxy",

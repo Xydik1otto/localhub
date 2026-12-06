@@ -395,8 +395,9 @@ def _autoscan_state():
 
 
 def autoscan(force=False):
-    """Автопошук тек із модельними файлами. Бази: home + батьки коренів + DATA.
-    Кваліфіковані теки реєструються automatично (kind=auto). Throttle 6 год."""
+    """Автопошук тек із модельними файлами. Бази: home + батьки коренів + DATA +
+    каталоги пошуку агента (SEARCH_DIRS). Кваліфіковані теки реєструються
+    automatично (kind=auto). Throttle 6 год."""
     st = _autoscan_state()
     now = time.time()
     if not force and now - float(st.get("t0") or 0) < AUTOSCAN_TTL and "dirs" in st:
@@ -418,6 +419,12 @@ def autoscan(force=False):
     for r in root_paths():
         add(r.parent)
     add(DATA)
+    try:
+        from app_agent import SEARCH_DIRS as _ag_dirs
+        for _d in _ag_dirs:
+            add(_d)
+    except Exception:
+        pass
     found, new, files_total = [], [], 0
     for b in bases:
         d = scan(b, depth=6, cap=AUTOSCAN_CAP)
