@@ -19,7 +19,7 @@ if os.name != 'nt':
     DATA.chmod(0o700)
 
 # версія панелі — єдине джерело правди (app_update реекспортує як APP_VERSION)
-PANEL_VERSION = "0.3.0"
+PANEL_VERSION = "0.4.0"
 PROCESS_T0 = time.time()          # для аптайму в статус-барі
 
 # ---------- крос-платформа ----------
@@ -431,7 +431,8 @@ NAV_GROUPS = [
     ("nav.group_main", [("/", "nav.dash", ""), ("/services", "nav.services", ""),
                         ("/disks", "nav.disks", ""), ("/uptime", "nav.uptime", ""),
                         ("/stats", "nav.stats", ""), ("/console", "nav.console", "")]),
-    ("nav.group_ai", [("/models", "nav.models", ""), ("/swap", "nav.swap", ""),
+    ("nav.group_ai", [("/models", "nav.models", ""), ("/forge", "nav.forge", ""),
+                      ("/swap", "nav.swap", ""),
                       ("/catalog", "nav.catalog", ""), ("/bench", "nav.bench", ""),
                       ("/datasets", "nav.datasets", ""), ("/genlog", "nav.genlog", ""),
                       ("/chat", "nav.chat", ""),
@@ -472,7 +473,8 @@ _NAV_KEYS = {"/": "nav.dash", "/models": "nav.models", "/catalog": "nav.catalog"
              "/notify": "nav.notify", "/usage": "nav.usage", "/proxy": "nav.proxy",
              "/users": "nav.users", "/composer": "nav.composer", "/pwa": "nav.pwa",
              "/offsite": "nav.offsite", "/bugs": "nav.bugs", "/look": "nav.look",
-             "/uncensor": "nav.uncensor", "/qwen": "nav.qwen"}
+             "/uncensor": "nav.uncensor", "/qwen": "nav.qwen",
+             "/forge": "nav.forge"}
 
 # текстові значення у файлах даних (services.json тощо): відомі uk-рядки ->
 # ключі i18n; невідоме (користувацький текст) проходить без перекладу

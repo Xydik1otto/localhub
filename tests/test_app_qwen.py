@@ -3,6 +3,8 @@
 фрагменти майстра підключення, i18n-повнота і рендер/форми сторінки."""
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -413,3 +415,229 @@ class TestVersion:
     def test_no_version_no_warning(self, client, monkeypatch):
         monkeypatch.setattr(Q, "ollama_models_cached", lambda ttl=10: None)
         assert "оновіть Ollama" not in client.get("/qwen").text
+
+
+class TestSelfImproveTools:
+    def test_fetch_page_strips_html(self, monkeypatch):
+        monkeypatch.setattr(
+            Q, "_http_text",
+            lambda url, timeout=20, limit=4000: "<p>Hello <b>world</b></p>")
+        out = Q._tool_fetch({"url": "https://ex.com"})
+        assert "Hello" in out and "world" in out and "<" not in out
+
+    def test_fetch_page_guards(self, monkeypatch):
+        monkeypatch.setattr(Q, "_http_text",
+                            lambda url, timeout=20, limit=4000: "x" * 9000)
+        assert len(Q._tool_fetch({"url": "https://ex.com"})) == 4000
+        assert Q._tool_fetch({}) == "no url"
+        assert Q._tool_fetch({"url": "http://ex.com"}) == "https only"
+
+    def test_create_dataset(self, state_files, monkeypatch):
+        monkeypatch.setattr(Q, "DATASETS_DIR", state_files)
+        out = Q._tool_create_dataset({"name": "t 1", "content": "line1\nline2\n"})
+        p = state_files / "t-1.jsonl"
+        assert p.is_file() and "2 rows" in out
+        rows = [json.loads(x) for x in
+                p.read_text(encoding="utf-8").splitlines()]
+        assert rows == [{"text": "line1"}, {"text": "line2"}]
+
+    def test_create_dataset_json_passthrough(self, state_files, monkeypatch):
+        monkeypatch.setattr(Q, "DATASETS_DIR", state_files)
+        Q._tool_create_dataset({"name": "d", "content": '{"q": "a"}\nplain'})
+        rows = [json.loads(x) for x in
+                (state_files / "d.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert rows[0] == {"q": "a"} and rows[1] == {"text": "plain"}
+        assert Q._tool_create_dataset({"name": "", "content": "x"}) == "no name"
+        assert Q._tool_create_dataset({"name": "x", "content": "  "}) == "no content"
+
+    def test_build_model_ok_fail(self, state_files, monkeypatch):
+        monkeypatch.setattr(Q, "DATA", state_files)
+        calls = []
+
+        class P:
+            def __init__(self, rc, err=""):
+                self.returncode, self.stderr, self.stdout = rc, err, ""
+
+        def fake_run(cmd, timeout=0, capture_output=True, text=True):
+            calls.append(cmd)
+            return P(0) if cmd[2] == "good" else P(1, err="boom")
+
+        monkeypatch.setattr(Q.subprocess, "run", fake_run)
+        assert Q._tool_build({"name": "good", "base": "b"}).startswith("ok:")
+        assert Q._tool_build({"name": "bad", "base": "b"}) == "fail: boom"
+        assert calls[0][:2] == ["ollama", "create"]
+        assert Q._tool_build({"name": ""}) == "need name and base"
+
+    def test_build_model_with_dataset(self, state_files, monkeypatch):
+        monkeypatch.setattr(Q, "DATA", state_files)
+        monkeypatch.setattr(Q, "DATASETS_DIR", state_files)
+        (state_files / "ex.jsonl").write_text(
+            json.dumps({"instruction": "u1", "output": "a1"}) + "\n",
+            encoding="utf-8")
+        seen = {}
+
+        class P:
+            returncode, stderr, stdout = 0, "", ""
+
+        def fake_run(cmd, timeout=0, capture_output=True, text=True):
+            seen["mf"] = Path(cmd[-1]).read_text(encoding="utf-8")
+            return P()
+
+        monkeypatch.setattr(Q.subprocess, "run", fake_run)
+        out = Q._tool_build({"name": "n", "base": "b", "dataset": "ex"})
+        assert out.startswith("ok:")
+        assert "FROM b" in seen["mf"]
+        assert "MESSAGE user" in seen["mf"] and "u1" in seen["mf"]
+
+    def test_pull_model(self, monkeypatch):
+        seen = []
+
+        class P:
+            returncode, stderr, stdout = 0, "", ""
+
+        def fake_run(cmd, timeout=0, capture_output=True, text=True):
+            seen.append(cmd)
+            return P()
+
+        monkeypatch.setattr(Q.subprocess, "run", fake_run)
+        assert Q._tool_pull({"name": "m:7b"}).startswith("ok:")
+        assert seen[0] == ["ollama", "pull", "m:7b"]
+        assert Q._tool_pull({}) == "no name"
+
+
+class TestAutopilot:
+    def _make_job(self, **kw):
+        job = {"id": kw.pop("id", "ap1"), "goal": "g", "model": "m",
+               "improve": False, "sys_prompt": "", "status": "running",
+               "steps": [], "answer": "", "err": "", "t0": "", "t_end": "",
+               "stop": threading.Event()}
+        job.update(kw)
+        return job
+
+    def test_ap_sys_prompt_improve_appends(self):
+        base = Q._ap_sys_prompt("SYS", False)
+        imp = Q._ap_sys_prompt("SYS", True)
+        assert "SYS" in base
+        assert imp != base and len(imp) > len(base)
+
+    def test_ap_loop_done_empty_answer(self, client):
+        Q.JOBS.clear()
+        job = self._make_job()
+        Q._ap_loop(job)                      # fixture: ollama -> {"version"}
+        assert job["status"] == "done" and job["answer"] == ""
+
+    def test_ap_loop_done_answer(self, state_files, monkeypatch):
+        Q.JOBS.clear()
+        job = self._make_job()
+        monkeypatch.setattr(Q, "ollama_api",
+                            lambda *a, **k: {"message": {"content": "final"}})
+        Q._ap_loop(job)
+        assert job["status"] == "done" and job["answer"] == "final"
+        assert len(Q._runs()) == 1
+
+    def test_ap_loop_tool_step(self, state_files, monkeypatch):
+        Q.JOBS.clear()
+        job = self._make_job()
+        calls = {"n": 0}
+
+        def fake(*a, **k):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return {"message": {"content": "", "tool_calls": [
+                    {"function": {"name": "now", "arguments": {}}}]}}
+            return {"message": {"content": "ok"}}
+
+        monkeypatch.setattr(Q, "ollama_api", fake)
+        Q._ap_loop(job)
+        assert job["status"] == "done"
+        assert len(job["steps"]) == 1 and job["steps"][0]["tool"] == "now"
+
+    def test_ap_loop_stopped(self, state_files):
+        Q.JOBS.clear()
+        job = self._make_job()
+        job["stop"].set()
+        Q._ap_loop(job)
+        assert job["status"] == "stopped" and job["steps"] == []
+
+    def test_ap_loop_budget_error(self, state_files, monkeypatch):
+        Q.JOBS.clear()
+        job = self._make_job()
+        monkeypatch.setattr(Q, "ollama_api", lambda *a, **k: {
+            "message": {"content": "", "tool_calls": [
+                {"function": {"name": "now", "arguments": {}}}]}})
+        Q._ap_loop(job)
+        assert job["status"] == "error"
+        assert job["err"]                       # перекладений бюджет-текст
+        assert len(job["steps"]) == Q.AUTOPILOT_MAX_STEPS
+
+    def test_ap_loop_ollama_down(self, state_files, monkeypatch):
+        Q.JOBS.clear()
+        job = self._make_job()
+        monkeypatch.setattr(Q, "ollama_api", lambda *a, **k: None)
+        Q._ap_loop(job)
+        assert (job["status"], job["err"]) == ("error", "ollama")
+
+    def test_job_json_strips_event(self):
+        d = Q._ap_job_json(self._make_job())
+        assert "stop" not in d
+        assert d["id"] == "ap1" and d["steps"] == [] and d["status"] == "running"
+
+    def test_jobs_html_empty_and_rows(self):
+        Q.JOBS.clear()
+        assert Q._ap_jobs_html() == ""
+        Q.JOBS["ap1"] = self._make_job()
+        h = Q._ap_jobs_html()
+        assert "ap1" in h and "/qwen/autopilot-stop" in h
+
+    def _wait_job(self, jid, timeout=6.0):
+        for _ in range(int(timeout / 0.05)):
+            with Q._JOBS_LOCK:
+                j = Q.JOBS.get(jid)
+                if j and j["status"] != "running":
+                    return j
+            time.sleep(0.05)
+        raise AssertionError("autopilot job did not finish")
+
+    def test_route_start_and_stop(self, client, monkeypatch):
+        Q.JOBS.clear()
+        monkeypatch.setattr(Q, "ollama_api", lambda *a, **k: None)
+        r = client.post("/qwen/autopilot", data={"goal": "g", "model": "m:1"},
+                        follow_redirects=False)
+        assert r.status_code == 303 and "ok=ap_started" in r.headers["location"]
+        jid = next(iter(Q.JOBS))
+        j = self._wait_job(jid)
+        assert (j["status"], j["err"]) == ("error", "ollama")
+        r2 = client.post("/qwen/autopilot-stop", data={"id": jid},
+                         follow_redirects=False)
+        assert r2.status_code == 303 and "ok=ap_stop" in r2.headers["location"]
+
+    def test_route_no_goal(self, client):
+        r = client.post("/qwen/autopilot", data={"goal": "", "model": "m:1"},
+                        follow_redirects=False)
+        assert "err=no_goal" in r.headers["location"]
+
+    def test_route_improve_persisted(self, client, monkeypatch):
+        Q.JOBS.clear()
+        monkeypatch.setattr(Q, "ollama_api", lambda *a, **k: None)
+        client.post("/qwen/autopilot",
+                    data={"goal": "g", "model": "m:1", "improve": "1"},
+                    follow_redirects=False)
+        assert Q._state().get("improve") is True
+        client.post("/qwen/autopilot", data={"goal": "g2", "model": "m:1"},
+                    follow_redirects=False)
+        assert Q._state().get("improve") is False
+
+    def test_jobs_route(self, client):
+        Q.JOBS.clear()
+        Q.JOBS["ap1"] = self._make_job()
+        r = client.get("/qwen/jobs")
+        assert r.status_code == 200
+        d = r.json()["jobs"]["ap1"]
+        assert "stop" not in d and d["id"] == "ap1"
+
+    def test_page_has_autopilot_card(self, client):
+        Q.JOBS.clear()
+        t = client.get("/qwen").text
+        assert "id='qjobs'" in t
+        assert "fetch('/qwen/jobs')" in t
+        assert "name='improve'" in t

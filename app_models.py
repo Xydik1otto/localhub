@@ -64,6 +64,77 @@ _i18n.register("models", {
                        "es": "No existe ese archivo .gguf en DATA/gguf.", "fr": "Un tel fichier .gguf n'existe pas dans DATA/gguf.",
                        "ar": "لا يوجد ملف .gguf كهذا في DATA/gguf.", "pt": "Não existe esse ficheiro .gguf em DATA/gguf.",
                        "de": "Eine solche .gguf-Datei gibt es in DATA/gguf nicht.", "ja": "そのような .gguf ファイルは DATA/gguf にありません。"},
+    "h2_gguf_dl":    {"uk": "Завантажити ваги за URL",
+                      "en": "Download weights by URL", "zh": "按 URL 下载权重",
+                      "hi": "URL से वज़न डाउनलोड करें", "es": "Descargar pesos por URL",
+                      "fr": "Télécharger les poids par URL", "ar": "تنزيل الأوزان عبر رابط",
+                      "pt": "Baixar pesos por URL", "de": "Gewichte per URL laden",
+                      "ja": "URL から重み取得"},
+    "ph_gguf_url":   {"uk": "https://…/model-Q4_K_M.gguf", "en": "https://…/model-Q4_K_M.gguf",
+                      "zh": "https://…/model-Q4_K_M.gguf", "hi": "https://…/model-Q4_K_M.gguf",
+                      "es": "https://…/model-Q4_K_M.gguf", "fr": "https://…/model-Q4_K_M.gguf",
+                      "ar": "https://…/model-Q4_K_M.gguf", "pt": "https://…/model-Q4_K_M.gguf",
+                      "de": "https://…/model-Q4_K_M.gguf", "ja": "https://…/model-Q4_K_M.gguf"},
+    "ph_gguf_filename": {"uk": "імʼя файлу (необовʼязково)",
+                         "en": "file name (optional)", "zh": "文件名（可选）",
+                         "hi": "फ़ाइल नाम (वैकल्पिक)", "es": "nombre de archivo (opcional)",
+                         "fr": "nom du fichier (facultatif)", "ar": "اسم الملف (اختياري)",
+                         "pt": "nome do ficheiro (opcional)", "de": "Dateiname (optional)",
+                         "ja": "ファイル名（任意）"},
+    "btn_gguf_dl":   {"uk": "Завантажити", "en": "Download", "zh": "下载", "hi": "डाउनलोड",
+                      "es": "Descargar", "fr": "Télécharger", "ar": "تنزيل",
+                      "pt": "Baixar", "de": "Laden", "ja": "取得"},
+    "dl_hint":       {"uk": "Файл іде в DATA/gguf потоком (ліміт 40 ГБ). "
+                            "Далі — «Імпорт» в Ollama або «Анцензор».",
+                      "en": "The file streams into DATA/gguf (40 GB limit). "
+                            "Then import it into Ollama or open it in Uncensor.",
+                      "zh": "文件流式写入 DATA/gguf（上限 40 GB）。之后导入 Ollama 或 Анцензор。",
+                      "hi": "फ़ाइल DATA/gguf में धारा-लेखन से (40 GB सीमा)। फिर Ollama में "
+                            "आयात करें या Uncensor में खोलें।",
+                      "es": "El archivo se guarda en DATA/gguf (límite 40 GB). Luego "
+                            "impórtalo a Ollama o ábrelo en Uncensor.",
+                      "fr": "Le fichier est écrit dans DATA/gguf (limite 40 Go). Ensuite "
+                            "importe vers Ollama ou ouvre dans Uncensor.",
+                      "ar": "يُنزل الملف إلى DATA/gguf (حد 40 غيغابايت). ثم استورده إلى "
+                            "Ollama أو افتحه في Uncensor.",
+                      "pt": "O ficheiro é gravado em DATA/gguf (limite 40 GB). Depois "
+                            "importe no Ollama ou abra no Uncensor.",
+                      "de": "Die Datei wird in DATA/gguf gestreamt (Limit 40 GB). Danach "
+                            "in Ollama importieren oder in Uncensor öffnen.",
+                      "ja": "ファイルは DATA/gguf へストリーム保存（上限 40 GB）。"
+                            "その後 Ollama にインポートか Uncensor で開く。"},
+    "err_dl_url":    {"uk": "Потрібне http(s)-посилання на .gguf.",
+                      "en": "An http(s) link to a .gguf file is required.",
+                      "zh": "需要指向 .gguf 的 http(s) 链接。", "hi": ".gguf के लिए http(s) लिंक आवश्यक।",
+                      "es": "Se necesita un enlace http(s) a un .gguf.",
+                      "fr": "Un lien http(s) vers un .gguf est requis.",
+                      "ar": "مطلوب رابط http(s) إلى ملف .gguf.",
+                      "pt": "É necessário uma ligação http(s) para um .gguf.",
+                      "de": "Ein http(s)-Link zu einer .gguf-Datei ist erforderlich.",
+                      "ja": ".gguf への http(s) リンクが必要。"},
+    "err_dl_exists": {"uk": "Такий файл уже є в DATA/gguf.",
+                      "en": "That file already exists in DATA/gguf.",
+                      "zh": "该文件已存在于 DATA/gguf。", "hi": "वह फ़ाइल DATA/gguf में पहले से है।",
+                      "es": "Ese archivo ya existe en DATA/gguf.",
+                      "fr": "Ce fichier existe déjà dans DATA/gguf.",
+                      "ar": "الملف موجود مسبقاً في DATA/gguf.",
+                      "pt": "Esse ficheiro já existe em DATA/gguf.",
+                      "de": "Diese Datei existiert bereits in DATA/gguf.",
+                      "ja": "そのファイルは DATA/gguf に既に存在。"},
+    "btn_gguf_uncensor": {"uk": "Анцензор", "en": "Uncensor", "zh": "Анцензор",
+                          "hi": "Uncensor", "es": "Uncensor", "fr": "Uncensor",
+                          "ar": "Uncensor", "pt": "Uncensor", "de": "Uncensor",
+                          "ja": "Uncensor"},
+    "tip_gguf_uncensor": {"uk": "Відкрити файл у панелі «Анцензор» (той самий каталог ваг)",
+                          "en": "Open the file in the Uncensor panel (same weights directory)",
+                          "zh": "在 Анцензор 面板中打开（同一权重目录）",
+                          "hi": "Uncensor पैनल में खोलें (वही वज़न डायरेक्टरी)",
+                          "es": "Abrir en el panel Uncensor (mismo directorio de pesos)",
+                          "fr": "Ouvrir dans le panneau Uncensor (même répertoire de poids)",
+                          "ar": "افتح في لوحة Uncensor (نفس مجلد الأوزان)",
+                          "pt": "Abrir no painel Uncensor (mesmo diretório de pesos)",
+                          "de": "Im Uncensor-Panel öffnen (gleiches Gewichte-Verzeichnis)",
+                          "ja": "Uncensor パネルで開く（同じ重みディレクトリ）"},
     "h2_loaded":      {"uk": "Завантажено в памʼять", "en": "Loaded into memory",
                        "zh": "已载入内存", "hi": "मेमोरी में लोड",
                        "es": "Cargados en memoria", "fr": "Chargés en mémoire",
@@ -511,6 +582,8 @@ GGUF_DIR.mkdir(exist_ok=True)
 
 # {job_id: {"name","status","done","total","err","t0"}}
 pull_jobs = {}
+# {job_id: {...}} — фонове завантаження .gguf за URL (ті самі поля, що pull_jobs)
+DL_JOBS = {}
 
 
 # ---------- парсинг прикладів датасету ----------
@@ -617,6 +690,48 @@ setInterval(pollJobs, 2000); pollJobs();
 """
 
 
+# ---------- фонова задача: завантаження .gguf за URL ----------
+def _dl_worker(job_id, url, fname):
+    """Потічкове завантаження у GGUF_DIR/<fname>.part з прогресом у job,
+    потім атомарний rename. Ліміт — GGUF_MAX за Content-Length (до старту)."""
+    job = DL_JOBS.get(job_id)
+    if job is None:
+        return
+    part = GGUF_DIR / (fname + ".part")
+    got = 0
+    try:
+        req = _Req(url, headers={"User-Agent": "LocalHub"})
+        with _urlopen(req, timeout=300) as resp:
+            total = 0
+            cl = resp.headers.get("Content-Length")
+            if cl:
+                try:
+                    total = int(cl)
+                except ValueError:
+                    total = 0
+            job["total"] = total
+            if total and total > GGUF_MAX:
+                job["status"], job["err"] = "error", _i18n.tr("models.note_gguf_size")
+                return
+            with open(part, "wb") as fh:
+                while True:
+                    chunk = resp.read(GGUF_CHUNK)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+                    fh.write(chunk)
+                    job["done"] = got
+        part.replace(GGUF_DIR / fname)
+        job["status"] = "done"
+        job["done"] = got
+    except Exception as ex:
+        job["status"], job["err"] = "error", str(ex)[:300]
+        try:
+            part.unlink()
+        except OSError:
+            pass
+
+
 # ---------- /models ----------
 @router.get("/models", response_class=HTMLResponse)
 def models_page(req: Request, ok: str = "", err: str = ""):
@@ -637,6 +752,10 @@ def models_page(req: Request, ok: str = "", err: str = ""):
         note = f"<div class='top-note'>{e(_i18n.tr('models.note_gguf_size'))}</div>"
     elif err == "gguf_file":
         note = f"<div class='top-note'>{e(_i18n.tr('models.note_gguf_file'))}</div>"
+    elif err == "dl_url":
+        note = f"<div class='top-note'>{e(_i18n.tr('models.err_dl_url'))}</div>"
+    elif err == "dl_exists":
+        note = f"<div class='top-note'>{e(_i18n.tr('models.err_dl_exists'))}</div>"
 
     loaded = ""
     for m in ps.get("models", []):
@@ -693,7 +812,10 @@ def models_page(req: Request, ok: str = "", err: str = ""):
                 f"onsubmit=\"return confirm('{cfr}')\">"
                 f"<input type='hidden' name='filename' value='{fname}'>"
                 f"<button class='danger' data-tip='{e(_i18n.tr('models.tip_delete_gguf'))}'>{e(_i18n.tr('ui.delete'))}</button></form>")
-        gguf_rows += f"<tr><td><b>{fname}</b></td><td>{sz}</td><td>{imp} {dele}</td></tr>"
+        unc = (f"<form class='inline' method='get' action='/uncensor'>"
+               f"<button class='gray' data-tip='{e(_i18n.tr('models.tip_gguf_uncensor'))}'>"
+               f"{e(_i18n.tr('models.btn_gguf_uncensor'))}</button></form>")
+        gguf_rows += f"<tr><td><b>{fname}</b></td><td>{sz}</td><td>{imp} {unc} {dele}</td></tr>"
     if not gguf_rows:
         gguf_rows = f"<tr><td colspan='3'>{e(_i18n.tr('models.empty_gguf'))}</td></tr>"
 
@@ -715,6 +837,14 @@ def models_page(req: Request, ok: str = "", err: str = ""):
        data-tip='{e(_i18n.tr('models.tip_pull'))}'>
 <button>{e(_i18n.tr('models.btn_pull'))}</button></form>
 <p class='mut' style='font-size:12px'>{e(_i18n.tr('models.pull_hint'))}</p>
+</div>
+<h2>{e(_i18n.tr('models.h2_gguf_dl'))}</h2>
+<div class='card'>
+<form method='post' action='/models/download-gguf' style='display:flex;gap:10px;flex-wrap:wrap'>
+<input name='url' placeholder='{e(_i18n.tr('models.ph_gguf_url'))}' style='flex:1;min-width:320px' required>
+<input name='filename' placeholder='{e(_i18n.tr('models.ph_gguf_filename'))}' style='width:240px'>
+<button>{e(_i18n.tr('models.btn_gguf_dl'))}</button></form>
+<p class='mut' style='font-size:12px'>{e(_i18n.tr('models.dl_hint'))}</p>
 </div>
 <h2>{e(_i18n.tr('models.h2_create'))}</h2>
 <div class='card'>
@@ -764,7 +894,7 @@ def models_page(req: Request, ok: str = "", err: str = ""):
 def models_jobs(req: Request):
     if not session_ok(req):
         return JSONResponse({"jobs": {}}, status_code=401)
-    return JSONResponse({"jobs": pull_jobs})
+    return JSONResponse({"jobs": {**pull_jobs, **DL_JOBS}})
 
 
 @router.post("/models/pull")
@@ -786,6 +916,36 @@ async def models_pull(req: Request, name: str = Form("")):
         pull_jobs.pop(jid, None)
     threading.Thread(target=_pull_worker, args=(job_id, name), daemon=True).start()
     audit("model_pull_start", name)
+    return RedirectResponse("/models", 303)
+
+
+@router.post("/models/download-gguf")
+def models_download_gguf(req: Request, url: str = Form(""), filename: str = Form("")):
+    """Скачати .gguf за http(s)-посиланням у DATA/gguf (фонова задача з прогресом)."""
+    if not session_ok(req):
+        return RedirectResponse("/login", 303)
+    set_ip(req)
+    url = url.strip()
+    if not url.startswith(("http://", "https://")):
+        audit("gguf_dl_reject", url[:100])
+        return RedirectResponse("/models?err=dl_url", 303)
+    fname = re.sub(r"[^\w.-]+", "_", filename.strip())[:120]
+    if not (fname and fname.endswith(".gguf")):
+        guess = re.sub(r"[^\w.-]+", "_", url.split("?", 1)[0].rsplit("/", 1)[-1])[:120]
+        fname = guess if guess.endswith(".gguf") else "model.gguf"
+    if not GGUF_FILE_RE.match(fname):
+        return RedirectResponse("/models?err=dl_url", 303)
+    if (GGUF_DIR / fname).is_file() or (GGUF_DIR / (fname + ".part")).is_file():
+        return RedirectResponse("/models?err=dl_exists", 303)
+    job_id = "dl" + uuid.uuid4().hex[:10]
+    now = time.time()
+    for jid in [j for j, v in DL_JOBS.items()
+                if v["status"] in ("done", "error") and now - v["t0"] > 3600]:
+        DL_JOBS.pop(jid, None)
+    DL_JOBS[job_id] = {"name": fname, "status": _i18n.tr("models.job_starting"),
+                       "done": 0, "total": 0, "err": "", "t0": now}
+    threading.Thread(target=_dl_worker, args=(job_id, url, fname), daemon=True).start()
+    audit("gguf_dl_start", f"{fname} <- {url[:120]}")
     return RedirectResponse("/models", 303)
 
 

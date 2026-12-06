@@ -14,25 +14,29 @@ import subprocess
 import threading
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import i18n as _i18n
-from common import (DATA, HOST_IP, audit, e, ollama_api,
+from common import (DATA, DATASETS_DIR, HOST_IP, audit, e, ollama_api,
                     ollama_models_cached, page, session_ok, set_ip,
                     tcp_up_cached)
 from json_store import write_json
 
 from app_apigw import GW_PORT, gw_running, load_keys
+from app_models import dataset_examples
 
 router = APIRouter()
 
 STATE_FILE = DATA / "qwen_agent.json"
 RUNS_FILE = DATA / "qwen_runs.jsonl"
 MAX_STEPS = 4                 # максимум кроків інструментів на один запуск
+AUTOPILOT_MAX_STEPS = 12      # бюджет кроків фонової автопілот-петлі
 RUNS_KEEP = 200               # скільки записів історії тримати
+JOBS_KEEP = 20                # скільки завершених автопілот-джобів тримати
 TOOL_TIMEOUT = 240            # timeout одного виклику /api/chat, с
 
 # Типовий системний промпт агента — дані (не UI), як SYS_PROMPT у app_rag:
@@ -355,6 +359,143 @@ _i18n.register("qwen", {
                     "pt": "Nome de chave inválido (letras, dígitos, traço, ponto).",
                     "de": "Ungültiger Schlüsselname (Buchstaben, Ziffern, Bindestrich, Punkt).",
                     "ja": "キー名が不正（英数字、ハイフン、ピリオド）。"},
+    "tool_fetch_d": {"uk": "Текст веб-сторінки без HTML-тегів (лише https)",
+                     "en": "Text of a web page without HTML tags (https only)",
+                     "zh": "网页纯文本（去除 HTML 标签，仅 https）",
+                     "hi": "वेब पेज का टेक्स्ट (HTML टैग हटाकर, केवल https)",
+                     "es": "Texto de una página web sin etiquetas HTML (solo https)",
+                     "fr": "Texte d'une page web sans balises HTML (https uniquement)",
+                     "ar": "نص صفحة ويب دون وسوم HTML (https فقط)",
+                     "pt": "Texto de uma página web sem tags HTML (apenas https)",
+                     "de": "Text einer Webseite ohne HTML-Tags (nur https)",
+                     "ja": "Webページのテキスト（HTMLタグ除去、https のみ）"},
+    "tool_dataset_d": {"uk": "Записує датасет у DATASETS_DIR/<name>.jsonl",
+                       "en": "Writes a dataset to DATASETS_DIR/<name>.jsonl",
+                       "zh": "把数据集写入 DATASETS_DIR/<name>.jsonl",
+                       "hi": "डेटासेट को DATASETS_DIR/<name>.jsonl में लिखता है",
+                       "es": "Escribe un dataset en DATASETS_DIR/<name>.jsonl",
+                       "fr": "Écrit un jeu de données dans DATASETS_DIR/<name>.jsonl",
+                       "ar": "يكتب مجموعة بيانات في DATASETS_DIR/<name>.jsonl",
+                       "pt": "Escreve um dataset em DATASETS_DIR/<name>.jsonl",
+                       "de": "Schreibt einen Datensatz nach DATASETS_DIR/<name>.jsonl",
+                       "ja": "データセットを DATASETS_DIR/<name>.jsonl に書き込む"},
+    "tool_build_d": {"uk": "Створює модель з base та few-shot з датасету (ollama create)",
+                     "en": "Creates a model from base with few-shot examples from a dataset (ollama create)",
+                     "zh": "用 base 与数据集 few-shot 创建模型（ollama create）",
+                     "hi": "base और डेटासेट few-shot से मॉडल बनाता है (ollama create)",
+                     "es": "Crea un modelo desde base con few-shot del dataset (ollama create)",
+                     "fr": "Crée un modèle depuis une base avec few-shot du jeu de données (ollama create)",
+                     "ar": "ينشئ نموذجًا من الأساس مع أمثلة قليلة من مجموعة البيانات (ollama create)",
+                     "pt": "Cria um modelo a partir de base com few-shot do dataset (ollama create)",
+                     "de": "Erstellt ein Modell aus Basis mit Few-Shot aus einem Datensatz (ollama create)",
+                     "ja": "base とデータセットの few-shot からモデル作成（ollama create）"},
+    "tool_pull_d": {"uk": "Завантажує ваги моделі (ollama pull)",
+                    "en": "Pulls model weights (ollama pull)",
+                    "zh": "拉取模型权重（ollama pull）",
+                    "hi": "मॉडल वेट्स पुल करता है (ollama pull)",
+                    "es": "Descarga los pesos del modelo (ollama pull)",
+                    "fr": "Télécharge les poids du modèle (ollama pull)",
+                    "ar": "ينزّل أوزان النموذج (ollama pull)",
+                    "pt": "Baixa os pesos do modelo (ollama pull)",
+                    "de": "Lädt Modellgewichte (ollama pull)",
+                    "ja": "モデルの重みを取得（ollama pull）"},
+    "h2_autopilot": {"uk": "Автопілот", "en": "Autopilot", "zh": "自动驾驶",
+                     "hi": "ऑटोपायलट", "es": "Autopiloto", "fr": "Autopilote",
+                     "ar": "الطيار الآلي", "pt": "Autopiloto", "de": "Autopilot",
+                     "ja": "autopilot（自動操縦）"},
+    "lbl_goal": {"uk": "Ціль", "en": "Goal", "zh": "目标", "hi": "लक्ष्य",
+                 "es": "Objetivo", "fr": "Objectif", "ar": "الهدف",
+                 "pt": "Objetivo", "de": "Ziel", "ja": "目標"},
+    "ph_goal": {"uk": "Напр.: зроби зведення про сервер і збережи його у файл",
+                "en": "e.g. summarize the server state and save it to a file",
+                "zh": "例如：总结服务器状态并保存为文件",
+                "hi": "जैसे: सर्वर स्थिति का सारांश बनाकर फ़ाइल में सहेजें",
+                "es": "p. ej. resume el estado del servidor y guárdalo en un archivo",
+                "fr": "p. ex. : résume l'état du serveur et enregistre-le dans un fichier",
+                "ar": "مثال: لخّل حالة الخادم واحفظها في ملف",
+                "pt": "ex.: resuma o estado do servidor e salve num arquivo",
+                "de": "z. B. fasse den Serverstatus zusammen und speichere sie in einer Datei",
+                "ja": "例：サーバーの状態を要約してファイルに保存"},
+    "chk_improve": {"uk": "Самопокращення", "en": "Self-improvement",
+                    "zh": "自我改进", "hi": "स्व-सुधार", "es": "Mejora propia",
+                    "fr": "Amélioration autonome", "ar": "تحسين ذاتي",
+                    "pt": "Autoaperfeiçoamento", "de": "Selbstverbesserung",
+                    "ja": "自己改善"},
+    "improve_hint": {"uk": "Автопілот — фонова задача з бюджетом 12 кроків; з самопокращенням агент сам створює датасети і будує моделі, коли це допоможе цілі.",
+                     "en": "Autopilot is a background job with a 12-step budget; with self-improvement the agent creates datasets and builds models on its own when it helps the goal.",
+                     "zh": "自动驾驶是后台任务，预算 12 步；开启自我改进后，智能体会在有助于目标时自己创建数据集、构建模型。",
+                     "hi": "ऑटोपायलट पृष्ठभूमि कार्य है, बजट 12 स्टेप; स्व-सुधार के साथ एजेंट लक्ष्य में मदद होने पर खुद डेटासेट बनाता और मॉडल तैयार करता है.",
+                     "es": "El autopiloto es una tarea en segundo plano con presupuesto de 12 pasos; con mejora propia el agente crea datasets y construye modelos cuando ayuda al objetivo.",
+                     "fr": "L'autopilote est une tâche d'arrière-plan avec un budget de 12 étapes ; avec l'amélioration autonome, l'agent crée des jeux de données et construit des modèles quand cela aide l'objectif.",
+                     "ar": "الطيار الآلي مهمة في الخلفية بميزانية 12 خطوة؛ مع التحسين الذاتي ينشئ الوكيل مجموعات البيانات ويبني النماذج عندما يفيد ذلك الهدف.",
+                     "pt": "O autopiloto é um trabalho em segundo plano com orçamento de 12 passos; com autoaperfeiçoamento o agente cria datasets e constrói modelos quando ajuda o objetivo.",
+                     "de": "Autopilot ist ein Hintergrund-Job mit Budget von 12 Schritten; mit Selbstverbesserung erstellt der Agent Datensätze und baut Modelle, wenn es dem Ziel hilft.",
+                     "ja": "autopilot はバックグラウンドジョブ（予算 12 ステップ）。自己改善が有効なら、目標に役立つとき自分でデータセット作成・モデル構築をする。"},
+    "btn_start_ap": {"uk": "Запустити автопілот", "en": "Start autopilot",
+                     "zh": "启动自动驾驶", "hi": "ऑटोपायलट शुरू करें",
+                     "es": "Iniciar autopiloto", "fr": "Lancer l'autopilote",
+                     "ar": "تشغيل الطيار الآلي", "pt": "Iniciar autopiloto",
+                     "de": "Autopilot starten", "ja": "autopilot 開始"},
+    "btn_stop": {"uk": "Стоп", "en": "Stop", "zh": "停止", "hi": "रोकें",
+                 "es": "Parar", "fr": "Stopper", "ar": "إيقاف",
+                 "pt": "Parar", "de": "Stopp", "ja": "停止"},
+    "note_ap_started": {"uk": "Автопілот-джоб запущено у фоні.",
+                        "en": "Autopilot job started in the background.",
+                        "zh": "自动驾驶任务已在后台启动。",
+                        "hi": "ऑटोपायलट कार्य पृष्ठभूमि में शुरू हुआ.",
+                        "es": "Tarea de autopiloto iniciada en segundo plano.",
+                        "fr": "Tâche d'autopilote lancée en arrière-plan.",
+                        "ar": "بدأت مهمة الطيار الآلي في الخلفية.",
+                        "pt": "Trabalho de autopiloto iniciado em segundo plano.",
+                        "de": "Autopilot-Job im Hintergrund gestartet.",
+                        "ja": "autopilot ジョブをバックグラウンドで開始。"},
+    "note_ap_stop": {"uk": "Сигнал зупинки надіслано.", "en": "Stop signal sent.",
+                     "zh": "已发送停止信号。", "hi": "रुकने का संकेत भेजा गया.",
+                     "es": "Señal de parada enviada.", "fr": "Signal d'arrêt envoyé.",
+                     "ar": "أُرسل إشارة الإيقاف.", "pt": "Sinal de parada enviado.",
+                     "de": "Stoppsignal gesendet.", "ja": "停止信号を送信。"},
+    "st_ap_budget": {"uk": "Бюджет кроків вичерпано без фінальної відповіді.",
+                     "en": "Step budget exhausted without a final answer.",
+                     "zh": "步数预算耗尽，未给出最终回答。",
+                     "hi": "चरण बजट समाप्त, अंतिम उत्तर नहीं मिला.",
+                     "es": "Presupuesto de pasos agotado sin respuesta final.",
+                     "fr": "Budget d'étapes épuisé sans réponse finale.",
+                     "ar": "نفدت ميزان الخطوات دون إجابة نهائية.",
+                     "pt": "Orçamento de etapas esgotado sem resposta final.",
+                     "de": "Schrittbudget erschöpft ohne finale Antwort.",
+                     "ja": "ステップ予算を使い切り最終回答なし。"},
+    "st_ap_running": {"uk": "виконується", "en": "running", "zh": "运行中",
+                      "hi": "चल रहा है", "es": "en ejecución", "fr": "en cours",
+                      "ar": "قيد التشغيل", "pt": "em execução", "de": "läuft",
+                      "ja": "実行中"},
+    "st_ap_done": {"uk": "завершено", "en": "done", "zh": "完成", "hi": "पूर्ण",
+                   "es": "hecho", "fr": "terminé", "ar": "منجز",
+                   "pt": "concluído", "de": "erledigt", "ja": "完了"},
+    "st_ap_error": {"uk": "помилка", "en": "error", "zh": "错误", "hi": "त्रुटि",
+                    "es": "error", "fr": "erreur", "ar": "خطأ", "pt": "erro",
+                    "de": "Fehler", "ja": "エラー"},
+    "st_ap_stopped": {"uk": "зупинено", "en": "stopped", "zh": "已停止",
+                      "hi": "रुका", "es": "parado", "fr": "arrêté",
+                      "ar": "متوقف", "pt": "parado", "de": "gestoppt",
+                      "ja": "停止済み"},
+    "th_job": {"uk": "Джоб", "en": "Job", "zh": "任务", "hi": "कार्य",
+               "es": "Tarea", "fr": "Tâche", "ar": "مهمة", "pt": "Trabalho",
+               "de": "Job", "ja": "ジョブ"},
+    "ap_steps_lbl": {"uk": "Журнал кроків", "en": "Step log", "zh": "步骤日志",
+                     "hi": "स्टेप लॉग", "es": "Registro de pasos",
+                     "fr": "Journal des étapes", "ar": "سجل الخطوات",
+                     "pt": "Registro de passos", "de": "Schritt-Log",
+                     "ja": "ステップログ"},
+    "err_no_goal": {"uk": "Ціль порожня — введіть ціль автопілота.",
+                    "en": "Empty goal — enter the autopilot goal.",
+                    "zh": "目标为空——请输入自动驾驶目标。",
+                    "hi": "लक्ष्य खाली——ऑटोपायलट लक्ष्य दर्ज करें.",
+                    "es": "Objetivo vacío — escribe el objetivo del autopiloto.",
+                    "fr": "Objectif vide — saisissez l'objectif de l'autopilote.",
+                    "ar": "الهدف فارغ — أدخل هدف الطيار الآلي.",
+                    "pt": "Objetivo vazio — digite o objetivo do autopiloto.",
+                    "de": "Leeres Ziel — Autopilot-Ziel eingeben.",
+                    "ja": "目標が空——autopilot の目標を入力。"},
 })
 
 
@@ -369,6 +510,7 @@ def _state() -> dict:
     d.setdefault("model", "")
     d.setdefault("prompt", "")
     d.setdefault("keys", {})
+    d.setdefault("improve", False)
     if not isinstance(d.get("keys"), dict):
         d["keys"] = {}
     return d
@@ -457,6 +599,33 @@ TOOLS = (
      "schema": {"type": "object",
                 "properties": {"city": {"type": "string"}},
                 "required": ["city"]}},
+    {"id": "fetch_page", "need": "net", "desc": "qwen.tool_fetch_d",
+     "schema": {"type": "object",
+                "properties": {"url": {"type": "string",
+                                       "description": "https URL of a page"}},
+                "required": ["url"]}},
+    {"id": "create_dataset", "need": "srv", "desc": "qwen.tool_dataset_d",
+     "schema": {"type": "object",
+                "properties": {"name": {"type": "string",
+                                        "description": "dataset file stem"},
+                               "content": {"type": "string",
+                                           "description": "JSONL rows or plain text"}},
+                "required": ["name", "content"]}},
+    {"id": "build_model", "need": "srv", "desc": "qwen.tool_build_d",
+     "schema": {"type": "object",
+                "properties": {"name": {"type": "string",
+                                        "description": "new model name"},
+                               "base": {"type": "string",
+                                        "description": "base model (FROM)"},
+                               "system": {"type": "string"},
+                               "dataset": {"type": "string",
+                                           "description": "optional dataset file stem for few-shot"}},
+                "required": ["name", "base"]}},
+    {"id": "pull_model", "need": "srv", "desc": "qwen.tool_pull_d",
+     "schema": {"type": "object",
+                "properties": {"name": {"type": "string",
+                                        "description": "model to pull"}},
+                "required": ["name"]}},
 )
 _EXEC = {}
 
@@ -526,8 +695,103 @@ def _tool_weather(args):
             + (f", {desc}" if desc else ""))[:600]
 
 
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+
+
+def _tool_fetch(args):
+    """fetch_page: текст сторінки без HTML-тегів, cap 4000 символів (https)."""
+    url = str((args or {}).get("url") or "").strip()
+    if not url:
+        return "no url"
+    if not url.startswith("https://"):
+        return "https only"
+    raw = _http_text(url, timeout=25, limit=16000)
+    txt = _TAG_RE.sub(" ", raw)
+    txt = _WS_RE.sub(" ", txt).strip()
+    return txt[:4000] or "(empty page)"
+
+
+def _tool_create_dataset(args):
+    """create_dataset: пише DATASETS_DIR/<name>.jsonl; кожен рядок -> {"text": ...}
+    (або як існуючі датасети, якщо рядок уже валідний JSON). Повертає шлях."""
+    name = re.sub(r"[^\w.-]+", "-", str((args or {}).get("name") or "").strip())[:60].strip("-")
+    content = str((args or {}).get("content") or "")
+    if not name:
+        return "no name"
+    if not content.strip():
+        return "no content"
+    lines = []
+    for ln in content.splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            json.loads(ln)                    # вже валідний JSON — лишаємо як є
+            lines.append(ln)
+        except ValueError:
+            lines.append(json.dumps({"text": ln}, ensure_ascii=False))
+    path = DATASETS_DIR / f"{name}.jsonl"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return f"saved {path} ({len(lines)} rows)"
+
+
+def _tool_build(args):
+    """build_model: Modelfile (FROM base + SYSTEM + few-shot з датасету) -> ollama create."""
+    name = re.sub(r"[^\w.-]+", "-", str((args or {}).get("name") or "").strip())[:40].strip("-")
+    base = str((args or {}).get("base") or "").strip()[:80]
+    if not name or not base:
+        return "need name and base"
+    system = str((args or {}).get("system") or "").strip()[:1500]
+    dataset = re.sub(r"[^\w.-]+", "-", str((args or {}).get("dataset") or "").strip())[:60].strip("-")
+    lines = [f"FROM {base}"]
+    if system:
+        lines.append(f'SYSTEM """{system.replace(chr(34) * 3, chr(39) * 3)}"""')
+    if dataset:
+        path = DATASETS_DIR / f"{dataset}.jsonl"
+        if path.is_file():
+            examples = dataset_examples(path.read_text(encoding="utf-8", errors="replace"))[:12]
+            for user, assistant in examples:
+                u = user[:1500].replace('"""', "'''")
+                a = assistant[:2500].replace('"""', "'''")
+                lines.append(f'MESSAGE user """{u}"""')
+                lines.append(f'MESSAGE assistant """{a}"""')
+    mf = DATA / f"modelfile_qwen_{name}.tmp"
+    try:
+        mf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        proc = subprocess.run(["ollama", "create", name, "-f", str(mf)],
+                              timeout=1800, capture_output=True, text=True)
+        if proc.returncode == 0:
+            return f"ok: created {name} from {base}"
+        return f"fail: {(proc.stderr or proc.stdout or '')[-300:]}"
+    except Exception as ex:
+        return f"error: {ex}"[:300]
+    finally:
+        try:
+            mf.unlink()
+        except OSError:
+            pass
+
+
+def _tool_pull(args):
+    """pull_model: ollama pull <name> з великим таймаутом."""
+    name = str((args or {}).get("name") or "").strip()[:120]
+    if not name:
+        return "no name"
+    try:
+        proc = subprocess.run(["ollama", "pull", name],
+                              timeout=3600, capture_output=True, text=True)
+        if proc.returncode == 0:
+            return f"ok: pulled {name}"
+        return f"fail: {(proc.stderr or proc.stdout or '')[-300:]}"
+    except Exception as ex:
+        return f"error: {ex}"[:300]
+
+
 _EXEC.update(now=_tool_now, shell=_tool_shell, http_get=_tool_http,
-             web_search=_tool_search, weather=_tool_weather)
+             web_search=_tool_search, weather=_tool_weather,
+             fetch_page=_tool_fetch, create_dataset=_tool_create_dataset,
+             build_model=_tool_build, pull_model=_tool_pull)
 
 
 def _exec_tool(name, args):
@@ -576,6 +840,222 @@ def _run_agent(model, prompt, sys_prompt, enabled):
                           "res": res[:400]})
             messages.append({"role": "tool", "content": res})
     return "", trace, "steps"
+
+
+# ============================== автопілот ============================
+# Інструкції до системного промпту фонової петлі — дані (не UI), як
+# AGENT_PROMPT_DEFAULT: рішення власника лишити українською.
+AP_PROMPT_EXTRA = ("Автопілот: ціль зафіксована. Кроками рухайся до цілі, "
+                   "поки не вичерпаєш бюджет: можеш завантажувати сторінки, "
+                   "шукати, виконувати команди, створювати датасети і будувати "
+                   "моделі. Коли ціль досягнута — дай стисле підсумкове "
+                   "відповідь без нових викликів інструментів.")
+AP_IMPROVE_EXTRA = ("Самопокращення: якщо це допоможе цілі — сам створюй "
+                    "датасети (create_dataset), завантажуй ваги (pull_model) "
+                    "і будуєш власні моделі (build_model).")
+
+# {job_id: {"id","goal","model","improve","status","steps","answer","err","t0","t_end","stop"}}
+JOBS = {}
+_JOBS_LOCK = threading.Lock()
+_JOB_SEQ = [0]
+
+
+def _ap_jobs_gc():
+    """Тримаємо лише JOBS_KEEP завершених джобів (найновіші — за t_end)."""
+    with _JOBS_LOCK:
+        finished = [k for k, j in JOBS.items() if j.get("status") != "running"]
+        finished.sort(key=lambda k: str(JOBS[k].get("t_end") or ""))
+        excess = len(finished) - JOBS_KEEP
+        for k in finished[:max(0, excess)]:
+            JOBS.pop(k, None)
+
+
+def _ap_sys_prompt(state_prompt, improve):
+    base = (state_prompt or "").strip() or AGENT_PROMPT_DEFAULT
+    return base + "\n\n" + AP_PROMPT_EXTRA + (("\n" + AP_IMPROVE_EXTRA) if improve else "")
+
+
+def _ap_loop(job):
+    """Фонова ReAct-петля автопілота: бюджет AUTOPILOT_MAX_STEPS кроків,
+    step-log на кожен виклик інструменту, stop-прапорець перед кожним кроком."""
+    schemas = [{"type": "function",
+                "function": {"name": t["id"], "description": _i18n.tr(t["desc"]),
+                             "parameters": t["schema"]}}
+               for t in TOOLS]
+    messages = [{"role": "system", "content": _ap_sys_prompt(job.get("sys_prompt"), job.get("improve"))},
+                {"role": "user", "content": job["goal"]}]
+    try:
+        for step in range(1, AUTOPILOT_MAX_STEPS + 1):
+            if job["stop"].is_set():
+                job["status"] = "stopped"
+                return
+            body = {"model": job["model"], "messages": messages,
+                    "stream": False, "tools": schemas}
+            resp = ollama_api("/api/chat", "POST", body, timeout=TOOL_TIMEOUT)
+            if resp is None:
+                job["status"] = "error"
+                job["err"] = "ollama"
+                return
+            msg = resp.get("message") or {}
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                job["answer"] = str(msg.get("content") or "")
+                job["status"] = "done"
+                return
+            messages.append(msg)
+            for c in calls:
+                if job["stop"].is_set():
+                    job["status"] = "stopped"
+                    return
+                fn = c.get("function") or {}
+                name = str(fn.get("name") or "")
+                args = fn.get("arguments") or {}
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except ValueError:
+                        args = {}
+                res = _exec_tool(name, args if isinstance(args, dict) else {})
+                job["steps"].append({
+                    "n": step, "tool": name,
+                    "args": json.dumps(args, ensure_ascii=False)[:200],
+                    "res": str(res)[:200],
+                    "t": datetime.now().strftime("%H:%M:%S")})
+                messages.append({"role": "tool", "content": res})
+        job["status"] = "error"
+        job["err"] = _i18n.tr("qwen.st_ap_budget")
+    except Exception as ex:
+        job["status"] = "error"
+        job["err"] = str(ex)[:200]
+    finally:
+        job["t_end"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        _append_run({"t": job["t_end"], "model": job["model"],
+                     "q": job["goal"][:300],
+                     "a": (job["answer"] or job["err"])[:600],
+                     "steps": len(job["steps"])})
+        audit("qwen_autopilot",
+              f"{job['id']}: {job['status']}, {len(job['steps'])} steps")
+        _ap_jobs_gc()
+
+
+def _ap_job_json(job):
+    """JSON-вигляд джобу для /qwen/jobs (без Event)."""
+    return {k: v for k, v in job.items() if k != "stop"}
+
+
+def _ap_jobs_html():
+    """Server-render стану джобів (поллер /qwen/jobs перезапише той самий box)."""
+    tr = _i18n.tr
+    with _JOBS_LOCK:
+        jobs = list(JOBS.values())
+    rows = ""
+    for j in jobs:
+        st = j["status"]
+        if st == "running":
+            badge = f"<span class='mut'>{e(tr('qwen.st_ap_running'))}</span>"
+        elif st == "done":
+            badge = e(tr("qwen.st_ap_done"))
+        elif st == "stopped":
+            badge = e(tr("qwen.st_ap_stopped"))
+        else:
+            badge = f"{e(tr('qwen.st_ap_error'))} <span class='mut'>{e(str(j.get('err') or ''))}</span>"
+        stop = ""
+        if st == "running":
+            stop = (f"<form method='post' action='/qwen/autopilot-stop' "
+                    f"style='display:inline'><input type='hidden' name='id' "
+                    f"value='{e(j['id'])}'><button class='danger'>"
+                    f"{e(tr('qwen.btn_stop'))}</button></form>")
+        rows += (f"<tr><td><code>{e(j['id'])}</code></td>"
+                 f"<td>{e(str(j.get('goal') or '')[:120])}</td>"
+                 f"<td>{badge}</td>"
+                 f"<td>{len(j.get('steps') or [])} / {AUTOPILOT_MAX_STEPS}</td>"
+                 f"<td>{stop}</td></tr>")
+    if not rows:
+        return ""
+    return (f"<table><tr><th>{e(tr('qwen.th_job'))}</th>"
+            f"<th>{e(tr('qwen.lbl_goal'))}</th>"
+            f"<th>{e(tr('qwen.th_status'))}</th>"
+            f"<th>{e(tr('qwen.th_steps'))}</th><th></th></tr>{rows}</table>")
+
+
+AP_POLL_JS = """
+(function(){
+  var seen = {};
+  function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  async function pollQwen(){
+    try{
+      var r = await fetch('/qwen/jobs');
+      if(!r.ok) return;
+      var d = await r.json();
+      var box = document.getElementById('qjobs');
+      if(!box) return;
+      var ids = Object.keys(d.jobs);
+      var reload = false;
+      var h = '';
+      if(ids.length){
+        h = '<table><tr><th>__TH_JOB__</th><th>__TH_GOAL__</th><th>__TH_STATUS__</th><th>__TH_STEPS__</th><th></th></tr>';
+        for(var i=0;i<ids.length;i++){
+          var j = d.jobs[ids[i]];
+          var stt;
+          if(j.status === 'running'){
+            stt = '<span class="mut">__ST_RUNNING__</span>';
+          } else if(j.status === 'done'){
+            stt = '__ST_DONE__';
+          } else if(j.status === 'stopped'){
+            stt = '__ST_STOPPED__';
+          } else {
+            stt = '__ST_ERROR__ ' + esc(j.err);
+          }
+          var stopBtn = j.status === 'running'
+            ? "<form method='post' action='/qwen/autopilot-stop' style='display:inline'><input type='hidden' name='id' value='" + esc(j.id) + "'><button>" + esc('__BTN_STOP__') + "</button></form>"
+            : '';
+          var steps = j.steps || [];
+          var sl = '';
+          if(steps.length){
+            sl = '<details><summary>__STEPS_LBL__ (' + steps.length + ')</summary>'
+               + '<table><tr><th>#</th><th>tool</th><th>args</th><th>res</th><th>t</th></tr>';
+            for(var s2=0;s2<steps.length;s2++){
+              var sp = steps[s2];
+              sl += '<tr><td>' + esc(sp.n) + '</td><td><code>' + esc(sp.tool) + '</code></td><td>' + esc(sp.args) + '</td><td>' + esc(sp.res) + '</td><td>' + esc(sp.t) + '</td></tr>';
+            }
+            sl += '</table></details>';
+          }
+          var ans = j.answer ? '<details><summary>__ANS_LBL__</summary><pre>' + esc(j.answer) + '</pre></details>' : '';
+          h += '<tr><td>' + esc(j.id) + '</td><td>' + esc(j.goal) + '</td><td>' + stt + '</td><td>' + steps.length + ' / __BUDGET__</td><td>' + stopBtn + '</td></tr>'
+             + '<tr><td colspan="5">' + sl + ans + '</td></tr>';
+          if(seen[j.id] && seen[j.id] !== j.status) reload = true;
+          seen[j.id] = j.status;
+        }
+        h += '</table>';
+      } else {
+        h = '<p class="mut">__EMPTY__</p>';
+      }
+      box.innerHTML = h;
+      if(reload) setTimeout(function(){ location.reload(); }, 700);
+    }catch(e){}
+  }
+  pollQwen();
+  setInterval(pollQwen, 2500);
+})();
+"""
+
+
+def _ap_poll():
+    tr = _i18n.tr
+    return (AP_POLL_JS
+            .replace("__TH_JOB__", tr("qwen.th_job"))
+            .replace("__TH_GOAL__", tr("qwen.lbl_goal"))
+            .replace("__TH_STATUS__", tr("qwen.th_status"))
+            .replace("__TH_STEPS__", tr("qwen.th_steps"))
+            .replace("__ST_RUNNING__", tr("qwen.st_ap_running"))
+            .replace("__ST_DONE__", tr("qwen.st_ap_done"))
+            .replace("__ST_STOPPED__", tr("qwen.st_ap_stopped"))
+            .replace("__ST_ERROR__", tr("qwen.st_ap_error"))
+            .replace("__BTN_STOP__", tr("qwen.btn_stop"))
+            .replace("__STEPS_LBL__", tr("qwen.ap_steps_lbl"))
+            .replace("__ANS_LBL__", tr("qwen.answer_lbl"))
+            .replace("__BUDGET__", str(AUTOPILOT_MAX_STEPS))
+            .replace("__EMPTY__", tr("qwen.runs_empty")))
 
 
 # ============================== майстер ===========================
@@ -744,6 +1224,24 @@ def _render(note="", result_html=""):
         f"</form>"
         f"<p class='mut' style='font-size:12px'>{e(tr('qwen.note_run_slow'))}</p></div>")
 
+    # --- автопілот ---
+    improve_on = bool(st.get("improve"))
+    ap_card = (
+        f"<div class='card'>"
+        f"<p class='mut'>{e(tr('qwen.improve_hint'))}</p>"
+        f"<form method='post' action='/qwen/autopilot'>"
+        f"<p>{e(tr('qwen.lbl_goal'))}: <textarea name='goal' rows='3' "
+        f"style='width:100%' required></textarea></p>"
+        f"<p style='display:flex;gap:12px;flex-wrap:wrap;align-items:center'>"
+        f"<label>{e(tr('qwen.lbl_model'))} <select name='model'>{opts}</select></label>"
+        f"<label style='display:flex;gap:6px;align-items:center'>"
+        f"<input type='checkbox' name='improve' value='1'"
+        f"{' checked' if improve_on else ''}> {e(tr('qwen.chk_improve'))}</label>"
+        f"<button>{e(tr('qwen.btn_start_ap'))}</button></p>"
+        f"</form>"
+        f"<div id='qjobs' style='margin-top:10px'>{_ap_jobs_html()}</div>"
+        f"</div>")
+
     # --- історія ---
     runs = _runs()
     run_rows = "".join(
@@ -815,6 +1313,8 @@ def _render(note="", result_html=""):
 <h2>{e(tr('qwen.lbl_prompt'))}</h2>
 {run_card}
 {result_html}
+<h2>{e(tr('qwen.h2_autopilot'))}</h2>
+{ap_card}
 <h2>{e(tr('qwen.h2_runs'))}</h2>
 {hist_card}
 <h2>{e(tr('qwen.h2_keys'))}</h2>
@@ -823,6 +1323,7 @@ def _render(note="", result_html=""):
 {prompt_card}
 <h2>{e(tr('qwen.conn_codex'))} / Claude / OpenAI</h2>
 {conn_card}
+<script>{_ap_poll()}</script>
 """
     return page(tr("nav.qwen"), body, active="/qwen")
 
@@ -915,3 +1416,55 @@ def qwen_run(req: Request, prompt: str = Form(""), model: str = Form(""),
         note = ("<p class='mut' style='color:#f0d4d2'>"
                 f"{e(txt if txt != key else err)}</p>")
     return _render(note=note, result_html=_result_html(answer, trace))
+
+
+@router.get("/qwen/jobs")
+def qwen_jobs(req: Request):
+    if not session_ok(req):
+        return JSONResponse({"jobs": {}}, status_code=401)
+    with _JOBS_LOCK:
+        return JSONResponse({"jobs": {k: _ap_job_json(v)
+                                      for k, v in JOBS.items()}})
+
+
+@router.post("/qwen/autopilot", response_class=HTMLResponse)
+def qwen_autopilot(req: Request, goal: str = Form(""), model: str = Form(""),
+                   improve: str = Form("")):
+    if not session_ok(req):
+        return RedirectResponse("/login", 303)
+    set_ip(req)
+    st = _state()
+    model = (model or st.get("model") or "").strip()
+    goal = goal.strip()[:2000]
+    if not goal:
+        return RedirectResponse("/qwen?err=no_goal", 303)
+    if not model:
+        return RedirectResponse("/qwen?err=no_model", 303)
+    improve_on = bool(improve and improve != "0")
+    st["improve"] = improve_on
+    _save_state(st)
+    with _JOBS_LOCK:
+        _JOB_SEQ[0] += 1
+        jid = f"ap{_JOB_SEQ[0]}"
+        job = {"id": jid, "goal": goal, "model": model, "improve": improve_on,
+               "sys_prompt": (st.get("prompt") or "").strip(),
+               "status": "running", "steps": [], "answer": "", "err": "",
+               "t0": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "t_end": "", "stop": threading.Event()}
+        JOBS[jid] = job
+    threading.Thread(target=_ap_loop, args=(job,), daemon=True).start()
+    audit("qwen_autopilot_start", f"{jid}: {model}, goal={goal[:80]}")
+    return RedirectResponse("/qwen?ok=ap_started", 303)
+
+
+@router.post("/qwen/autopilot-stop", response_class=HTMLResponse)
+def qwen_autopilot_stop(req: Request, id: str = Form("")):
+    if not session_ok(req):
+        return RedirectResponse("/login", 303)
+    set_ip(req)
+    with _JOBS_LOCK:
+        job = JOBS.get(id.strip())
+        if job is not None:
+            job["stop"].set()
+    audit("qwen_autopilot_stop", id.strip()[:40])
+    return RedirectResponse("/qwen?ok=ap_stop", 303)
