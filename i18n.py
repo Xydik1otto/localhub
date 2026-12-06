@@ -32,6 +32,7 @@ T = {
     "nav.uncensor":    {"uk": "Анцензор", "en": "Uncensor", "zh": "去审查", "hi": "अनसेन्सर्ड", "es": "Sin censura", "fr": "Sans censure", "ar": "بلا رقابة", "pt": "Sem censura", "de": "Ohne Zensur", "ja": "アンセンサード"},
     "nav.qwen":        {"uk": "Qwen-агент", "en": "Qwen agent", "zh": "Qwen 智能体", "hi": "Qwen एजेंट", "es": "Agente Qwen", "fr": "Agent Qwen", "ar": "وكيل Qwen", "pt": "Agente Qwen", "de": "Qwen-Agent", "ja": "Qwenエージェント"},
     "nav.forge":       {"uk": "Коваль", "en": "Forge", "zh": "锻造炉", "hi": "फोर्ज", "es": "Forja", "fr": "Forge", "ar": "السندان", "pt": "Forja", "de": "Schmiede", "ja": "鍛冶場"},
+    "nav.storage":     {"uk": "Сховище", "en": "Storage", "zh": "存储", "hi": "स्टोरेज", "es": "Almacenamiento", "fr": "Stockage", "ar": "التخزين", "pt": "Armazenamento", "de": "Speicher", "ja": "ストレージ"},
     "nav.alerts":      {"uk": "Сповіщення", "en": "Alerts", "zh": "警报", "hi": "अलर्ट", "es": "Alertas", "fr": "Alertes", "ar": "التنبيهات", "pt": "Alertas", "de": "Warnungen", "ja": "アラート"},
     "nav.backup":      {"uk": "Резервні копії", "en": "Backups", "zh": "备份", "hi": "बैकअप", "es": "Copias de seguridad", "fr": "Sauvegardes", "ar": "النسخ الاحتياطية", "pt": "Backups", "de": "Backups", "ja": "バックアップ"},
     "nav.stats":       {"uk": "Статистика", "en": "Statistics", "zh": "统计", "hi": "आंकड़े", "es": "Estadísticas", "fr": "Statistiques", "ar": "الإحصائيات", "pt": "Estatísticas", "de": "Statistik", "ja": "統計"},

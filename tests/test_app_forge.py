@@ -113,14 +113,14 @@ class TestAssemble:
         assert lines[2] == 'SYSTEM """Система."""'
         assert lines[3:7] == ['MESSAGE user """u1"""', 'MESSAGE assistant """a1"""',
                               'MESSAGE user """u2"""', 'MESSAGE assistant """a2"""']
-        assert lines[7] == "PARAMETERS temperature 0.35"
+        assert lines[7] == "PARAMETER temperature 0.35"
 
     def test_triple_quotes_replaced(self):
         mf = F._assemble("b", 'a"""b', [], None, "")
         assert "a'''b" in mf
 
     def test_bad_temperature_skipped(self):
-        assert "PARAMETERS" not in F._assemble("b", "s", [("u", "a")], "abc", "")
+        assert "PARAMETER" not in F._assemble("b", "s", [("u", "a")], "abc", "")
 
     def test_temperature_rounded(self):
         assert "temperature 0.7" in F._assemble("b", "", [], 0.704, "")
@@ -179,7 +179,7 @@ class TestRoutes:
         assert "FROM qwen4:35b" in r.text
         assert "MESSAGE user" in r.text and "MESSAGE assistant" in r.text
         assert "SYSTEM" in r.text and "Система X." in r.text
-        assert "PARAMETERS temperature 0.4" in r.text
+        assert "PARAMETER temperature 0.4" in r.text
 
     def test_create_success(self, client, forge_state, ollama_calls):
         before = _job_ids_before()

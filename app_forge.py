@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LocalHub — «Коваль» (Forge): редактор Modelfile (FROM/SYSTEM/TEMPLATE/
-PARAMETERS + few-shot з датасетів), попередній перегляд, фоновий `ollama create`
+PARAMETER + few-shot з датасетів), попередній перегляд, фоновий `ollama create`
 зі списком задач, перелік моделей Ollama з редагуванням/видаленням.
 
 Стан кованих моделей (налаштування для передзаповнення форми) — data/forge_models.json:
@@ -19,6 +19,9 @@ from json_store import write_json
 from app_models import MODEL_NAME_RE, dataset_examples
 
 router = APIRouter()
+
+# ANSI-епіліпти ollama-CLI ([?2026h тощо) — прибираємо з текстів задач
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
 
 # ---------- i18n ----------
 _i18n.register("forge", {
@@ -262,7 +265,7 @@ def _q(text: str) -> str:
 
 def _assemble(base: str, system: str, examples, temperature=None,
               template: str = "") -> str:
-    """Modelfile-текст: FROM, TEMPLATE, SYSTEM, MESSAGE-пари, PARAMETERS."""
+    """Modelfile-текст: FROM, TEMPLATE, SYSTEM, MESSAGE-пари, PARAMETER."""
     lines = [f"FROM {str(base).strip()}"]
     if template and template.strip():
         lines.append(f"TEMPLATE {_q(template.strip())}")
@@ -276,7 +279,7 @@ def _assemble(base: str, system: str, examples, temperature=None,
     except (TypeError, ValueError):
         t = None
     if t is not None:
-        lines.append(f"PARAMETERS temperature {t}")
+        lines.append(f"PARAMETER temperature {t}")
     return "\n".join(lines)
 
 
@@ -338,7 +341,7 @@ def _forge_worker(job_id: str, name: str, mf_path):
             job["status"] = "done"
         else:
             job["status"] = "error"
-            job["err"] = ((proc.stderr or proc.stdout or "").strip())[-300:]
+            job["err"] = (_ANSI_RE.sub("", proc.stderr or proc.stdout or "").strip())[-300:]
     except Exception as ex:
         job["status"], job["err"] = "error", str(ex)[:300]
     finally:
